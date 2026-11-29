@@ -6,12 +6,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from "@/components/workspace/WorkspaceLink"
 import { useRouter } from "@/components/workspace/WorkspaceNavigation"
 import { Button, CenteredDialog, RoundPill, Selector } from "@/components/ui"
-import { DetailDangerAction, DetailDangerButton, DetailDangerZone, SectionHeading } from "@/components/detail"
+import { DetailDangerAction, DetailDangerButton, DetailDangerZone, DetailPageHeader, SectionHeading } from "@/components/detail"
 import { runWorkspaceMutation } from "@/lib/workspace-mutations"
 import { deleteFlowAction, duplicateFlowAction, removeFromFlowAction, saveFlowAction, sendFlowTestAction, uploadFlowImageAction } from "@/app/[workspaceSlug]/campaigns/flow-actions"
 import {
     FLOW_ACTIONS, FLOW_CONDITIONS, FLOW_FIELD_INFO, FLOW_IMAGE_MAX_BYTES, FLOW_REPLY_ACTIONS, FLOW_STOPS, FLOW_TRIGGERS, FLOW_WINDOW_DAYS, FLOW_WINDOW_ENDS, FLOW_WINDOW_STARTS,
-    RESERVED_WORDS, actionText, defaultStep, fillFlowText, flowFields, flowHasAppointment, flowWarnings, minuteText, smsSegments, stepSummary, triggerText, waitText,
+    RESERVED_WORDS, actionText, defaultStep, fillFlowText, flowFields, flowHasAppointment, flowWarnings, minuteText, smsSegments, triggerText, waitText,
     type FlowField, type FlowReply, type FlowSettings, type FlowSourceFacts, type FlowStep, type FlowTrigger, type FlowWindowDays,
 } from "@/lib/campaigns/flows"
 import { CAMPAIGN_STAGES, campaignStageLabels, type CampaignStage, type CampaignTagTone } from "@/lib/campaigns/model"
@@ -21,7 +21,8 @@ type Preview = { id: string; name: string; company: string | null; sourceId: str
 type InFlow = { runId: string; leadId: string; stepIndex: number; startedAt: string }
 
 const inputClass = "h-10 min-w-0 rounded-lg border border-neutral-700 bg-black px-3 text-sm text-neutral-100 outline-none placeholder:text-neutral-600 hover:border-neutral-500 focus:border-neutral-400"
-const rowClass = "grid grid-cols-1 items-start gap-2 border-t border-card-border py-5 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-10"
+// Sized by the editor column (a container), so the rows stack beside the live preview when the column is narrow.
+const rowClass = "grid grid-cols-1 items-start gap-2 border-t border-card-border py-5 @2xl:grid-cols-[11rem_minmax(0,1fr)] @2xl:gap-8"
 const options = <K extends string>(map: Record<K, string>, keys?: readonly K[]) => (keys ?? (Object.keys(map) as K[])).map(key => ({ value: key, label: map[key] }))
 
 function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
@@ -38,7 +39,7 @@ const ICONS: Record<FlowStep["kind"] | "start", ReactNode> = {
     if: <path d="M4 3v4c0 2 2 3 4 3M12 3v4c0 2-2 3-4 3M8 10v3" />,
     act: <path d="M5.5 3h5a1 1 0 0 1 1 1v8.5h-7V4a1 1 0 0 1 1-1zM6.5 7l1.2 1.2L10 6" />,
 }
-const TITLES: Record<FlowStep["kind"], string> = { text: "Send a text", wait: "Wait", if: "Only continue if", act: "Then" }
+const KINDS: Record<FlowStep["kind"], string> = { text: "Text", wait: "Wait", if: "Only continue if", act: "Action" }
 
 function StepIcon({ kind, selected }: { kind: FlowStep["kind"] | "start" | "end"; selected?: boolean }) {
     return <span aria-hidden="true" className={`relative z-[1] flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${selected ? "bg-[var(--color-accent)] text-[var(--color-accent-contrast)]" : "bg-white/[0.075] text-neutral-400"}`}>
@@ -46,22 +47,54 @@ function StepIcon({ kind, selected }: { kind: FlowStep["kind"] | "start" | "end"
     </span>
 }
 
-function Bubble({ text, image, imageSrc }: { text: string; image: boolean; imageSrc?: string | null }) {
+function Bubble({ text, image, imageSrc, highlighted }: { text: string; image: boolean; imageSrc?: string | null; highlighted?: boolean }) {
     return <div className="flex justify-end">
-        <p className="max-w-[min(84%,26rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-neutral-100 px-3 py-2 text-[13px] leading-5 text-neutral-950">
+        <p className={`max-w-[min(88%,26rem)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-neutral-100 px-3 py-2 text-[13px] leading-5 text-neutral-950 ${highlighted ? "ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-neutral-950" : ""}`}>
             {image ? imageSrc ? <img src={imageSrc} alt="" className="mb-1.5 max-h-40 rounded-lg" /> : <span className="mb-1.5 block rounded-lg bg-neutral-300 px-3 py-4 text-center text-[11px] text-neutral-600">Picture</span> : null}
             {text || <i className="text-neutral-500">Nothing yet</i>}
         </p>
     </div>
 }
 
+/** A text's words with its `{fields}` marked: blue when this flow has them, amber when it doesn't. */
+function MessageText({ body, fields }: { body: string; fields: string[] }) {
+    return <>{body.split(/(\{\w+\})/g).map((part, index) => {
+        const name = /^\{(\w+)\}$/.exec(part)?.[1]
+        if (!name) return part
+        const known = fields.includes(name)
+        return <span key={index} title={known ? FLOW_FIELD_INFO[name as FlowField] : "Leads don't have this when the flow starts"}
+            className={`rounded px-1 py-px text-[12px] font-medium ${known ? "bg-[var(--color-accent)]/15 text-[var(--color-accent)]" : "bg-amber-500/15 text-amber-300"}`}>{name.replace(/_/g, " ")}</span>
+    })}</>
+}
+
+/** The conversation a lead would get: every text filled in, with waits, conditions and actions between them. */
+function Conversation({ flow, fill, imageSrc, setterName, selected, onPick }: {
+    flow: FlowSettings; fill: (text: string) => string; imageSrc: (path: string) => string; setterName: (id: string) => string | null; selected: number; onPick?: (index: number) => void
+}) {
+    const marker = (key: string, text: string) => <span key={key} className="self-center rounded-full bg-white/[0.045] px-2.5 py-1 text-center text-[11px] text-neutral-500">{text}</span>
+    return <>
+        {marker("start", "Right away")}
+        {flow.steps.map((step, index) => {
+            if (step.kind === "wait") return marker(step.id, step.mode === "for" ? `${waitText(step)} later` : waitText(step).replace(/^until /, "").replace(/^./, char => char.toUpperCase()))
+            if (step.kind === "if") return marker(step.id, `Only if ${FLOW_CONDITIONS[step.condition].toLowerCase()}`)
+            if (step.kind === "act") return marker(step.id, actionText(step, setterName))
+            // A phone shows a link's start; the lead's long reference is shortened in the preview only.
+            const filled = fill(step.body).replace(/\?ref=([a-f0-9]{6})[a-f0-9]+/g, "?ref=$1…")
+            return <button key={step.id} type="button" data-icon-button onClick={onPick ? () => onPick(index) : undefined} className="block w-full cursor-pointer text-left disabled:cursor-default" disabled={!onPick} aria-label={`Text, step ${index + 1}`}>
+                <Bubble text={filled} image={Boolean(step.image)} imageSrc={step.image ? imageSrc(step.image.path) : null} highlighted={selected === index} />
+            </button>
+        })}
+        {!flow.steps.some(step => step.kind === "text") ? <span className="self-center text-xs text-neutral-500">No texts yet.</span> : null}
+    </>
+}
+
 /**
  * A text flow's editor (docs/text-flows.md), as in the Campaigns mockup. Every change saves as it is made: typing after a
  * short pause, choices at once, one save at a time. Leads already in the flow get the new version from their next step.
  */
-export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, setters, previews, inFlow, numberName }: {
+export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, setters, previews, inFlow, numberName, campaignName, updated }: {
     workspaceSlug: string; campaignId: string; base: string; initial: FlowSettings; sources: Source[]; setters: { id: string; name: string }[]
-    previews: Preview[]; inFlow: InFlow[]; numberName: string | null
+    previews: Preview[]; inFlow: InFlow[]; numberName: string | null; campaignName: string; updated: string
 }) {
     const router = useRouter()
     const [flow, setFlow] = useState(initial)
@@ -123,6 +156,20 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
     const imageSrc = (path: string) => `/api/workspaces/${encodeURIComponent(workspaceSlug)}/campaigns/flow-media?path=${encodeURIComponent(path)}`
     const stops = FLOW_STOPS.filter(([key]) => (key === "reply" && flow.stopOnReply) || (key === "book" && flow.stopOnBook) || (key === "pay" && flow.stopOnPay)).map(([, label]) => label.replace("They ", "").toLowerCase())
     const leadName = (id: string) => previews.find(item => item.id === id)
+    // Warnings that name a step are shown on that step too.
+    const stepWarnings = useMemo(() => {
+        const map = new Map<number, string[]>()
+        for (const warning of warnings) {
+            const match = /^Step (\d+) (.*)$/.exec(warning)
+            if (match) map.set(Number(match[1]) - 1, [...(map.get(Number(match[1]) - 1) ?? []), match[2].replace(/^./, char => char.toUpperCase())])
+        }
+        return map
+    }, [warnings])
+    const open = (index: number) => {
+        setSelected(index); setInserting(null)
+        window.requestAnimationFrame(() => document.getElementById(`flow-step-${index}`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
+    }
+    const textNumber = (index: number) => flow.steps.slice(0, index + 1).filter(step => step.kind === "text").length
 
     async function act(name: string, run: () => Promise<{ ok: boolean; error?: string } & Record<string, unknown>>, done?: (result: Record<string, unknown>) => void) {
         setBusy(name); setNotice(null)
@@ -169,7 +216,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
             const filled = fill(step.body)
             const info = smsSegments(filled)
             body = <>
-                <textarea ref={element => { if (element) textareas.current.set(index, element); else textareas.current.delete(index) }} aria-label={`Text for step ${index + 1}`} rows={3} maxLength={1600}
+                <textarea ref={element => { if (element) textareas.current.set(index, element); else textareas.current.delete(index) }} aria-label={`Text for step ${index + 1}`} rows={4} maxLength={1600} autoFocus={!step.body} placeholder="Hi {first_name}, …"
                     value={step.body} onChange={event => setStep(index, { body: event.target.value }, "typing")} onBlur={() => void flush()}
                     className="min-h-20 w-full resize-y rounded-lg border border-neutral-700 bg-black px-3 py-2 text-sm leading-5 text-neutral-100 outline-none hover:border-neutral-500 focus:border-neutral-400" />
                 <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-neutral-500">Insert</span>
@@ -187,7 +234,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                     {!info.gsm ? <span className="text-amber-300">Emoji or curly quotes allow only 70 characters per segment</span> : null}
                     {info.segments >= 3 ? <span className="text-amber-300">Long: each segment is billed</span> : null}
                 </p>
-                <div className="flex flex-col gap-1"><span className="text-xs text-neutral-500">{preview ? `${preview.name.split(" ")[0]} sees` : "They see"}</span><Bubble text={filled} image={Boolean(step.image)} imageSrc={step.image ? imageSrc(step.image.path) : null} /></div>
+                <div className="flex flex-col gap-1 @5xl/page:hidden"><span className="text-xs text-neutral-500">{preview ? `${preview.name.split(" ")[0]} sees` : "They see"}</span><Bubble text={filled} image={Boolean(step.image)} imageSrc={step.image ? imageSrc(step.image.path) : null} /></div>
             </>
         }
         if (step.kind === "wait") {
@@ -217,9 +264,9 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                 options={setters.map(setter => ({ value: setter.id, label: setter.name }))} /></div> : null}
         </div>
         const move = (to: number) => { const steps = [...flow.steps]; const [item] = steps.splice(index, 1); steps.splice(to, 0, item); setSteps(steps); setSelected(to) }
-        return <div className="flex flex-col gap-2.5 pb-2 pt-2.5">
+        return <div className="flex flex-col gap-2.5 px-3 pb-3 pt-1">
             {body}
-            <div className="flex flex-wrap gap-4 pt-0.5 text-xs">
+            <div className="flex flex-wrap gap-4 border-t border-card-border pt-2.5 text-xs">
                 <button type="button" className="text-neutral-400 hover:text-white disabled:opacity-40" disabled={index === 0} onClick={() => move(index - 1)}>Move up</button>
                 <button type="button" className="text-neutral-400 hover:text-white disabled:opacity-40" disabled={index === count - 1} onClick={() => move(index + 1)}>Move down</button>
                 <button type="button" className="text-neutral-400 hover:text-white" onClick={() => { const copy = { ...step, id: defaultStep(step.kind).id } as FlowStep; const steps = [...flow.steps]; steps.splice(index + 1, 0, copy); setSteps(steps); setSelected(index + 1) }}>Duplicate</button>
@@ -234,7 +281,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
         {inserting === at ? <div role="menu" className="relative z-[2] ml-3 flex flex-wrap gap-1.5 py-1">
             {(["text", "wait", "if", "act"] as const).map(kind => <Button key={kind} role="menuitem" size="sm" variant="secondary" onClick={() => {
                 const steps = [...flow.steps]; steps.splice(at, 0, defaultStep(kind)); setSteps(steps); setSelected(at); setInserting(null)
-            }}><svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth={1.5}>{ICONS[kind]}</svg>{kind === "act" ? "Action" : TITLES[kind]}</Button>)}
+            }}><svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth={1.5}>{ICONS[kind]}</svg>{KINDS[kind]}</Button>)}
         </div> : null}
     </div>
 
@@ -243,22 +290,56 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
         <div className="min-w-0">{content}</div>
     </div>
 
-    return <div className="mt-5">
-        {/* Status and actions, then the name: the header above shows the saved name. */}
-        <section aria-label="Status" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    /** One step: a text shows its whole message; waits, conditions and actions read as one line. */
+    const stepCard = (step: FlowStep, index: number) => {
+        const on = selected === index
+        const problems = stepWarnings.get(index)
+        const toggleOpen = () => { setSelected(on ? -1 : index); setInserting(null) }
+        const filled = step.kind === "text" ? smsSegments(fill(step.body)) : null
+        return <div id={`flow-step-${index}`} className={`scroll-mt-20 rounded-xl border transition-colors ${on ? "border-[var(--color-accent)]/60 bg-white/[0.025]" : step.kind === "text" ? "border-card-border bg-white/[0.02] hover:border-neutral-600" : "border-transparent hover:bg-[var(--color-surface-hover)]"} ${problems && !on ? "!border-amber-500/40" : ""}`}>
+            <button type="button" aria-expanded={on} onClick={toggleOpen} className={`block w-full px-3 text-left ${step.kind === "text" ? "py-2.5" : "py-1"}`}>
+                {step.kind === "text" ? <>
+                    <span className="flex flex-wrap items-center gap-x-2 text-xs text-neutral-500"><b className="font-medium text-neutral-300">Text {textNumber(index)}</b>
+                        <span className="tabular-nums">{filled!.segments} segment{filled!.segments > 1 ? "s" : ""}</span>{step.image ? <span>· picture (MMS)</span> : null}</span>
+                    {!on ? <span className="mt-1.5 flex gap-3">
+                        {step.image ? <img src={imageSrc(step.image.path)} alt="" className="h-12 w-16 shrink-0 rounded-md object-cover" /> : null}
+                        <span className="min-w-0 whitespace-pre-wrap break-words text-sm leading-6 text-neutral-200 line-clamp-5">{step.body.trim() ? <MessageText body={step.body} fields={fields} /> : <span className="text-neutral-500">Empty text. Click to write it.</span>}</span>
+                    </span> : null}
+                </> : <span className="flex min-h-7 items-center text-sm text-neutral-400">
+                    <span className="min-w-0">{step.kind === "wait" ? <>Wait <b className="font-medium text-neutral-100">{waitText(step)}</b></>
+                        : step.kind === "if" ? <>Only continue if <b className="font-medium text-neutral-100">{FLOW_CONDITIONS[step.condition].replace(/^They /, "they ").replace(/^Their /, "their ")}</b></>
+                            : <b className="font-medium text-neutral-100">{actionText(step, setterName)}</b>}</span>
+                </span>}
+                {problems && !on ? <span className="mt-1 block text-xs leading-5 text-amber-300">{problems.join(" ")}</span> : null}
+            </button>
+            {on ? <>{problems ? <p className="px-3 pb-1 text-xs leading-5 text-amber-300">{problems.join(" ")}</p> : null}{stepEditor(step, index)}</> : null}
+        </div>
+    }
+
+    const summary = `Starts when ${triggerText(flow).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}. ${flow.steps.filter(step => step.kind === "text").length} text${flow.steps.filter(step => step.kind === "text").length === 1 ? "" : "s"}${stops.length ? `. Stops if they ${stops.join(", ")}` : ""}.`
+    const fillPicker = (width: string) => pool.length ? <span className="flex items-center gap-2"><span className="shrink-0 text-xs text-neutral-500">Fill in as</span>
+        <div className={width}><Selector appearance="input" ariaLabel="Fill in as" value={preview?.id ?? ""} onChange={setPreviewId} options={pool.map(item => ({ value: item.id, label: item.name }))} /></div></span> : null
+
+    return <div data-workspace-record-title={flow.name} className="@container/page">
+        <DetailPageHeader category="Text flow" reference={initial.id.replace(/-/g, "").slice(0, 7)} subtitle={campaignName} updated={updated}
+            facts={[{ label: inFlow.length === 1 ? "lead in it" : "leads in it", value: inFlow.length }]}
+            title={<input aria-label="Flow name" maxLength={120} value={flow.name} onChange={event => update({ name: event.target.value }, "typing")} onBlur={() => void flush()}
+                className="-mx-1.5 w-full max-w-xl truncate rounded-md border border-transparent bg-transparent px-1.5 text-xl font-semibold tracking-tight text-white outline-none hover:border-neutral-700 focus:border-neutral-500 focus:bg-black" />} />
+        {/* On/Off, the save state and the test tools stay in reach while the flow scrolls. */}
+        <section aria-label="Status" className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-card-border bg-neutral-950 px-4 py-3 sm:-mx-6 sm:px-6">
             <button type="button" role="switch" aria-checked={flow.enabled} disabled={busy === "toggle"} onClick={toggle} className="inline-flex items-center gap-2 text-sm text-neutral-300 disabled:opacity-50">
                 <span aria-hidden="true" className={`relative h-4 w-7 rounded-full transition-colors ${flow.enabled ? "bg-emerald-500" : "bg-white/[0.12]"}`}><span className={`absolute top-0.5 h-3 w-3 rounded-full transition-transform ${flow.enabled ? "left-0.5 translate-x-3 bg-neutral-950" : "left-0.5 bg-neutral-400"}`} /></span>
                 {flow.enabled ? "On" : "Off"}
             </button>
-            <span className="order-last w-full text-sm text-neutral-400 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
-                Starts when {triggerText(flow).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}. {flow.steps.filter(step => step.kind === "text").length} text{flow.steps.filter(step => step.kind === "text").length === 1 ? "" : "s"}{stops.length ? `. Stops if they ${stops.join(", ")}` : ""}.
-            </span>
+            <span title={summary} className="order-last w-full text-sm text-neutral-400 max-sm:hidden sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:truncate">{summary}</span>
             <span className="ml-auto flex flex-wrap items-center gap-2 sm:ml-0">
                 <span role="status" aria-live="polite" className={`text-xs ${save.kind === "error" ? "text-red-300" : "text-neutral-500"}`}>{save.kind === "saving" ? "Saving…" : save.kind === "saved" ? "Saved" : save.kind === "error" ? save.message : ""}</span>
-                <Button size="sm" variant="secondary" onClick={() => setPreviewOpen(true)}>Preview</Button>
+                <Button size="sm" variant="secondary" className="@5xl/page:hidden" onClick={() => setPreviewOpen(true)}>Preview</Button>
                 <Button size="sm" variant="secondary" aria-expanded={testOpen} onClick={() => setTestOpen(!testOpen)}>Send me a test</Button>
             </span>
         </section>
+        <div className="@5xl/page:grid @5xl/page:grid-cols-[minmax(0,1fr)_20rem] @5xl/page:items-start @5xl/page:gap-10">
+        <div className="@container min-w-0">
         {notice ? <p role={notice.tone === "error" ? "alert" : "status"} className={`mt-3 text-sm ${notice.tone === "error" ? "text-red-300" : "text-emerald-300"}`}>{notice.text}</p> : null}
         {testOpen ? <form className="mt-4 flex max-w-2xl flex-col gap-2 rounded-lg border border-card-border p-3" onSubmit={event => {
             event.preventDefault()
@@ -271,15 +352,15 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
             </div>
             <p className="text-xs leading-5 text-neutral-500">Sends every text in this flow to you now, filled in as {preview?.name ?? "a lead"}, without the waits. Test texts don&apos;t count toward the flow&apos;s numbers.</p>
         </form> : null}
-        {warnings.length ? <div role="status" className="mt-4 max-w-4xl rounded-lg border border-amber-500/40 bg-amber-500/[0.08] px-4 py-3">
-            <p className="text-sm font-medium text-neutral-100">{warnings.length === 1 ? "One thing to fix" : `${warnings.length} things to fix`}</p>
-            <ul className="mt-1.5 list-disc pl-5 text-sm leading-6 text-neutral-300">{warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+        {warnings.length ? <div role="status" className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/[0.08] px-4 py-3">
+            <p className="text-sm font-medium text-neutral-100">{warnings.length === 1 ? "One thing to fix" : `${warnings.length} things to fix`}{flow.enabled ? "" : " before it can be switched on"}</p>
+            <ul className="mt-1.5 list-disc pl-5 text-sm leading-6 text-neutral-300">{warnings.map(warning => {
+                const step = /^Step (\d+) /.exec(warning)
+                return <li key={warning}>{step ? <button type="button" data-icon-button className="inline text-left align-top underline decoration-amber-500/50 underline-offset-2 hover:text-white" onClick={() => open(Number(step[1]) - 1)}>{warning}</button> : warning}</li>
+            })}</ul>
         </div> : null}
 
         <div className="mt-4">
-            <Row label="Name" hint="What your team calls this flow. Leads never see it.">
-                <input className={`${inputClass} w-full max-w-md`} aria-label="Flow name" maxLength={120} value={flow.name} onChange={event => update({ name: event.target.value }, "typing")} onBlur={() => void flush().then(() => router.refresh())} />
-            </Row>
             <Row label="Starts when" hint="The moment a lead enters this flow. Each lead is only in a flow once at a time.">
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="w-72 max-w-full"><Selector appearance="input" ariaLabel="Starts when" value={flow.trigger} options={options(FLOW_TRIGGERS)} onChange={trigger => update({ trigger: trigger as FlowTrigger, triggerStage: trigger === "stage" ? flow.triggerStage ?? "not_booked" : null })} /></div>
@@ -303,32 +384,24 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
             </Row>
 
             <section aria-label="Steps" className="border-t border-card-border py-5">
-                <SectionHeading className="mb-3" action={pool.length ? <span className="flex items-center gap-2"><span className="text-xs text-neutral-500">Fill in as</span>
-                    <div className="w-48"><Selector appearance="input" ariaLabel="Fill in as" value={preview?.id ?? ""} onChange={setPreviewId} options={pool.map(item => ({ value: item.id, label: item.name }))} /></div></span> : null}>
-                    Steps <span className="ml-2 font-normal text-neutral-600">Click a step to edit it. Use + to add one.</span>
+                <SectionHeading className="mb-3" action={<span className="@5xl/page:hidden">{fillPicker("w-44")}</span>}>
+                    Steps <span className="ml-2 font-normal text-neutral-600 max-sm:hidden">Click a step to edit it. Use + to add one.</span>
                 </SectionHeading>
                 <div className="flex max-w-3xl flex-col">
-                    {flowRow("start", <div className="flex min-h-7 flex-col justify-center"><b className="text-sm font-medium text-neutral-100">Starts</b><span className="truncate text-sm text-neutral-400">when {triggerText(flow).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}</span></div>)}
+                    {flowRow("start", <p className="flex min-h-7 items-center px-3 text-sm text-neutral-400"><span>Starts when <b className="font-medium text-neutral-100">{triggerText(flow).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}</b></span></p>)}
                     {insertRow(0)}
                     {flow.steps.map((step, index) => <div key={step.id}>
-                        {flowRow(step.kind, <>
-                            <button type="button" aria-expanded={selected === index} onClick={() => { setSelected(selected === index ? -1 : index); setInserting(null) }}
-                                className="-mx-2 -mt-0.5 flex w-[calc(100%+1rem)] min-h-7 flex-col items-start rounded-md px-2 py-1 text-left hover:bg-[var(--color-surface-hover)]">
-                                <b className="text-sm font-medium text-neutral-100">{TITLES[step.kind]}</b>
-                                <span className="max-w-full truncate text-sm text-neutral-400">{step.kind === "act" ? actionText(step, setterName) : step.kind === "wait" ? waitText(step) : stepSummary(step, setterName)}</span>
-                            </button>
-                            {selected === index ? stepEditor(step, index) : null}
-                        </>, true, selected === index)}
+                        {flowRow(step.kind, stepCard(step, index), true, selected === index)}
                         {insertRow(index + 1)}
                     </div>)}
-                    {flowRow("end", <div className="flex min-h-7 flex-col justify-center"><b className="text-sm font-medium text-neutral-100">End</b><span className="text-sm text-neutral-400">The lead leaves this flow</span></div>, false)}
+                    {flowRow("end", <p className="flex min-h-7 items-center px-3 text-sm text-neutral-500">End. The lead leaves this flow.</p>, false)}
                 </div>
             </section>
 
             <Row label="Replies" hint="What a reply does. Every reply also shows in Comms.">
                 <div className="flex flex-col gap-2 text-sm">
-                    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-neutral-500 sm:grid-cols-[5rem_minmax(0,16rem)_1rem_minmax(0,1fr)]"><code className="font-mono text-xs">STOP</code><span className="max-sm:hidden">and END, CANCEL, UNSUBSCRIBE, QUIT</span><span className="max-sm:hidden">→</span><span className="max-sm:col-start-2">Opt out of every text. Required by carriers</span></div>
-                    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-neutral-500 sm:grid-cols-[5rem_minmax(0,16rem)_1rem_minmax(0,1fr)]"><code className="font-mono text-xs">HELP</code><span className="max-sm:hidden" /><span className="max-sm:hidden">→</span><span className="max-sm:col-start-2">SignalHouse replies with who you are and how to opt out</span></div>
+                    <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-baseline gap-2 text-neutral-500 @xl:grid-cols-[4rem_minmax(0,1fr)_1rem_minmax(0,1.2fr)]"><code className="font-mono text-xs">STOP</code><span className="hidden @xl:block">and END, CANCEL, UNSUBSCRIBE, QUIT</span><span className="hidden @xl:block">→</span><span>Opt out of every text. Required by carriers</span></div>
+                    <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-baseline gap-2 text-neutral-500 @xl:grid-cols-[4rem_minmax(0,1fr)_1rem_minmax(0,1.2fr)]"><code className="font-mono text-xs">HELP</code><span className="hidden @xl:block" /><span className="hidden @xl:block">→</span><span>SignalHouse replies with who you are and how to opt out</span></div>
                     {flow.replies.map((reply, index) => <div key={index} className="flex flex-wrap items-center gap-2 text-neutral-300">
                         <input className={`${inputClass} w-20 font-mono uppercase`} aria-label="Reply word" maxLength={20} value={reply.word}
                             onChange={event => { const word = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); update({ replies: flow.replies.map((item, i) => i === index ? { ...item, word } : item) }, "typing") }} onBlur={() => void flush()} />
@@ -337,7 +410,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                         <button type="button" data-icon-button aria-label={`Remove ${reply.word || "reply word"}`} className="px-1 text-neutral-500 hover:text-white" onClick={() => update({ replies: flow.replies.filter((_, i) => i !== index) })}>✕</button>
                         {RESERVED_WORDS.has(reply.word) ? <span className="text-xs text-amber-300">{reply.word} is a carrier word; pick another</span> : null}
                     </div>)}
-                    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-neutral-400 sm:grid-cols-[5rem_minmax(0,16rem)_1rem_minmax(0,1fr)]"><span className="text-neutral-500 sm:col-span-2">Any other reply</span><span className="max-sm:hidden">→</span><span className="max-sm:col-span-2">{flow.stopOnReply ? "Stops this flow. Answer it in Comms" : "Shows in Comms. The flow carries on"}</span></div>
+                    <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-baseline gap-2 text-neutral-400 @xl:grid-cols-[4rem_minmax(0,1fr)_1rem_minmax(0,1.2fr)]"><span className="col-span-2 text-neutral-500 @xl:col-span-2">Any other reply</span><span className="hidden @xl:block">→</span><span className="col-span-2 @xl:col-span-1">{flow.stopOnReply ? "Stops this flow. Answer it in Comms" : "Shows in Comms. The flow carries on"}</span></div>
                     <div><Button size="sm" variant="secondary" onClick={() => update({ replies: [...flow.replies, { word: ["YES", "Y", "OK"].find(word => !flow.replies.some(reply => reply.word === word)) ?? "", action: "task" }] })}>Add a reply word</Button></div>
                 </div>
             </Row>
@@ -393,17 +466,25 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                     <Button size="sm" variant="ghost" onClick={() => setDeleting(false)}>Keep it</Button>
                 </span> : <DetailDangerButton tone="delete" onClick={() => setDeleting(true)}>Delete flow</DetailDangerButton>} />
         </DetailDangerZone>
+        </div>
+        {/* Wide screens: the conversation the lead would get, beside the steps, following every edit. */}
+        <aside aria-label="Live preview" className="sticky top-16 mt-4 hidden max-h-[calc(100vh-5rem)] flex-col gap-3 @5xl/page:flex">
+            {fillPicker("min-w-0 w-full") ?? <span className="text-xs text-neutral-500">Preview</span>}
+            <div className="flex min-h-[20rem] flex-col overflow-hidden rounded-[1.75rem] border border-card-border">
+                <p className="border-b border-card-border px-4 py-2.5 text-center text-xs text-neutral-500">{numberName ? `From ${numberName}` : "From the campaign's number"}</p>
+                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+                    <Conversation flow={flow} fill={fill} imageSrc={imageSrc} setterName={setterName} selected={selected} onPick={open} />
+                </div>
+            </div>
+            <p className="text-xs leading-5 text-neutral-500">As {preview?.name ?? "a lead"} would get it. Sending hours still apply.</p>
+        </aside>
+        </div>
 
         {previewOpen ? <CenteredDialog title="Preview" onClose={() => setPreviewOpen(false)}>
             <div className="flex flex-col gap-3">
                 {pool.length ? <div className="w-56"><Selector appearance="input" ariaLabel="Fill in as" value={preview?.id ?? ""} onChange={setPreviewId} options={pool.map(item => ({ value: item.id, label: item.name }))} /></div> : null}
                 <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto rounded-2xl border border-card-border p-3">
-                    <span className="self-center rounded-full bg-white/[0.045] px-2.5 py-1 text-[11px] text-neutral-500">Right away</span>
-                    {flow.steps.map(step => step.kind === "wait"
-                        ? <span key={step.id} className="self-center rounded-full bg-white/[0.045] px-2.5 py-1 text-[11px] text-neutral-500">{step.mode === "for" ? `${waitText(step)} later` : waitText(step).replace(/^until /, "").replace(/^./, char => char.toUpperCase())}</span>
-                        : step.kind === "if" ? <span key={step.id} className="self-center text-center text-[11px] text-neutral-500">Only if {FLOW_CONDITIONS[step.condition].toLowerCase()}</span>
-                            : step.kind === "act" ? <span key={step.id} className="self-center text-center text-[11px] text-neutral-500">{actionText(step, setterName)}</span>
-                                : <div key={step.id} className="flex flex-col items-end gap-1"><Bubble text={fill(step.body)} image={Boolean(step.image)} imageSrc={step.image ? imageSrc(step.image.path) : null} /><small className="px-1 text-[11px] text-neutral-500">{smsSegments(fill(step.body)).segments} segment{smsSegments(fill(step.body)).segments > 1 ? "s" : ""}</small></div>)}
+                    <Conversation flow={flow} fill={fill} imageSrc={imageSrc} setterName={setterName} selected={-1} />
                 </div>
                 <p className="text-xs leading-5 text-neutral-500">As {preview?.name ?? "a lead"} would get it, with fields filled in. Sending hours still apply.</p>
             </div>

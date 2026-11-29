@@ -38,7 +38,9 @@ One flow belongs to one campaign:
 - **Each lead is in a flow once at a time.** Editing a flow saves as you go, and leads already in it get the new
   version from their next step.
 
-The editor matches the mockup:
+The editor matches the mockup, with the name edited in its title and the On/Off bar staying in view:
+- **Steps:** each text shows its whole message with its fields marked; waits, conditions and actions read as one line; a step with a problem says so, and the warning list jumps to it.
+- **Live preview:** on wide screens the conversation the lead would get stands beside the steps and follows every edit; narrower screens open it with Preview.
 - **Checks:** a segment counter per text (GSM-7 or UCS-2), a filled-in preview per text with "Fill in as", and
   warnings for empty texts, unknown fields, fields the trigger lacks, appointment waits without a booking, and no
   sources. A flow cannot be switched on while warnings remain.

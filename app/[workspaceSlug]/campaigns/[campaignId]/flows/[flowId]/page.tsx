@@ -1,8 +1,6 @@
 import { notFound } from "next/navigation"
-import { DetailPageHeader } from "@/components/detail"
 import { WorkspaceTopBar } from "@/components/workspace/WorkspaceTopBar"
 import { FlowEditor } from "@/components/campaigns/FlowEditor"
-import { shortId } from "@/components/campaigns/CampaignParts"
 import { loadCampaign, requireCampaigns } from "@/lib/campaigns/server"
 import { loadFlowEditor } from "@/lib/campaigns/flows-server"
 import { formatRelativeTime } from "@/lib/ui/relative-time"
@@ -18,11 +16,10 @@ export default async function CampaignFlowPage({ params }: { params: Promise<{ w
     const base = `/${workspace.slug}/campaigns/${loaded.campaign.id}`
     return <main className="min-h-screen bg-neutral-950 px-4 pb-8 text-white sm:px-6">
         <WorkspaceTopBar userId={user.id} workspace={workspace} currentProduct="client-work" />
-        <div className="mx-auto max-w-5xl pt-5">
-            <DetailPageHeader category="Text flow" reference={shortId(editor.flow.id)} title={editor.flow.name} subtitle={loaded.campaign.name}
-                facts={[{ label: editor.inFlow.length === 1 ? "lead in it" : "leads in it", value: editor.inFlow.length }]} updated={formatRelativeTime(editor.updatedAt)} />
+        <div className="mx-auto max-w-6xl pt-5">
             <FlowEditor key={editor.flow.id} workspaceSlug={workspace.slug} campaignId={loaded.campaign.id} base={base} initial={editor.flow}
-                sources={editor.sources} setters={editor.setters} previews={editor.previews} inFlow={editor.inFlow} numberName={editor.numberName} />
+                sources={editor.sources} setters={editor.setters} previews={editor.previews} inFlow={editor.inFlow} numberName={editor.numberName}
+                campaignName={loaded.campaign.name} updated={formatRelativeTime(editor.updatedAt)} />
         </div>
     </main>
 }

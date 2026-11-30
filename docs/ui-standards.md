@@ -621,6 +621,7 @@ The record-specific middle remains flexible. The header, fields, and destructive
 - Facts are optional, limited to two, and read value first (`2 assets`, `1m 42s duration`). Prefer facts that are not stated again below. If no unrepeated metric is useful, show only labels and `Updated …` rather than filling the rail for symmetry.
 - Do not promote field values such as progress, trigger, source, or status into the header merely because there is room.
 - On narrow screens the metadata rail moves below the identity, wraps between whole elements, and never splits a pill or status.
+- A record whose name is edited on its own page (a text flow) passes a quiet input as `title`, with the title's typography and a border only on hover and focus, and wraps the page in `data-workspace-record-title` so the tab keeps its name. Its tools that must stay in reach (on/off, save state, test) sit in one sticky bar under the header.
 - The header owns its hairline (`border-card-border`), `pb-4`, and internal `gap-3`. A page must not wrap it in a second card, add another record title, or override its typography and spacing.
 - Use `surface="light"` for client-facing record summaries; it preserves the same header geometry with readable light-surface text and dividers.
 

@@ -306,7 +306,10 @@ test("the Today layout has no client column at desktop width; the breadcrumb nam
     assert.match(shell, /\{activeRelationshipContext && !activeRouteLoading && !activeIsClientPage && \(\s*<ShellRelationshipContextPanel/, "below lg the context sheet stays for records, and never on the client's own pages")
     assert.match(shell, /<nav data-today-breadcrumb aria-label="Where you are" className="hidden min-w-0 items-center gap-1\.5 text-sm lg:flex">/)
     assert.match(shell, /\{ label: crumbClientName, target: activeIsClientPage \|\| !canOpenClients \? undefined : "client" \},\n\s+\.\.\.\(activeIsClientPage \? \[\] : \[\{ label: todayTitle \}\]\),/, "a record that belongs to a client reads Clients / client / record, and the first two parts are ways back")
-    assert.match(shell, /if \(target === "clients"\) openTodayDestination\(clientsHref\)\n\s+else if \(activeClientId\) void openWorkspaceTab\(`\$\{clientsHref\}\/\$\{activeClientId\}`\)/, "both go through the shell's resident owner")
+    assert.match(shell, /if \(target === "clients"\) openTodayDestination\(clientsHref\)\n\s+else if \(target === "client"\) \{ if \(activeClientId\) void openWorkspaceTab\(`\$\{clientsHref\}\/\$\{activeClientId\}`\) \}/, "both go through the shell's resident owner")
+    // Elsewhere the full path comes from the address (Settings / SignalHouse / number), and its parts go through the same owners.
+    assert.match(shell, /workspaceBreadcrumbParents\(activeTab\.url, workspace\.slug, workspaceTabRecordParent\(activeTab\)\)/)
+    assert.match(shell, /else if \(target\.root\) openTodayDestination\(target\.href\)\n\s+else if \(tabsRef\.current\.some\(\(tab\) => tab\.url === normalizeWorkspaceUrl\(target\.href\)\)\) void openWorkspaceTab\(target\.href\)\n\s+else void navigateActiveTab\(target\.href\)/)
 })
 
 test("a client's page is one destination whose tabs are sections of it", async () => {

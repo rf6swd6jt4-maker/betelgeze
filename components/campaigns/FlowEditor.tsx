@@ -322,7 +322,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
     const fillPicker = (width: string) => pool.length ? <span className="flex items-center gap-2"><span className="shrink-0 text-xs text-neutral-500">Fill in as</span>
         <div className={width}><Selector appearance="input" ariaLabel="Fill in as" value={preview?.id ?? ""} onChange={setPreviewId} options={pool.map(item => ({ value: item.id, label: item.name }))} /></div></span> : null
 
-    return <div data-workspace-record-title={flow.name} className="@container/page">
+    return <div data-workspace-record-title={flow.name} data-workspace-record-parent={campaignName} className="@container/page">
         <DetailPageHeader category="Text flow" reference={initial.id.replace(/-/g, "").slice(0, 7)} subtitle={campaignName} updated={updated}
             facts={[{ label: inFlow.length === 1 ? "lead in it" : "leads in it", value: inFlow.length }]}
             title={<input aria-label="Flow name" maxLength={120} value={flow.name} onChange={event => update({ name: event.target.value }, "typing")} onBlur={() => void flush()}

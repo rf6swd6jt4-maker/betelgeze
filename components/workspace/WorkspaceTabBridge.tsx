@@ -117,19 +117,21 @@ export function WorkspaceTabBridge({ tabId, workspaceSlug }: Props) {
             const url = normalizeWorkspaceUrl(window.location.href, workspaceSlug, window.location.origin)
             const name = document.querySelector("[data-workspace-record-title]")?.getAttribute("data-workspace-record-title") ?? ""
             const title = workspaceTabRecordTitleForUrl(url, workspaceSlug, name)
-            const report = JSON.stringify([url, title])
+            // The record the page sits under, when the address holds only its id (lib/workspace-breadcrumb.ts).
+            const parentTitle = title ? document.querySelector("[data-workspace-record-parent]")?.getAttribute("data-workspace-record-parent")?.trim().slice(0, 160) || undefined : undefined
+            const report = JSON.stringify([url, title, parentTitle])
             if (report === lastReport) return
             lastReport = report
             const message: WorkspaceTabFrameMessage = {
                 source: WORKSPACE_TAB_MESSAGE_SOURCE, target: "host", tabId,
-                type: "record-title", url, title,
+                type: "record-title", url, title, parentTitle,
             }
             window.parent.postMessage(message, window.location.origin)
         }
         reportTitle()
         // Headers can stream in after the bridge or change after a record edit.
         const observer = new MutationObserver(reportTitle)
-        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-workspace-record-title"] })
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-workspace-record-title", "data-workspace-record-parent"] })
         return () => observer.disconnect()
     }, [pathname, searchParams, tabId, workspaceSlug])
 

@@ -101,12 +101,14 @@ import {
     workspaceRouteIsRecordDetail,
     workspaceTabTitleForUrl,
     workspaceTabDisplayTitle,
+    workspaceTabRecordParent,
     type WorkspaceTabRecordTitle,
     type WorkspaceInitialTab,
     type WorkspaceTabFrameMessage,
     type WorkspaceTabParentMessage,
     type WorkspaceTabRelationshipContext,
 } from "@/lib/workspace-tabs"
+import { workspaceBreadcrumbParents, type WorkspaceBreadcrumbPart } from "@/lib/workspace-breadcrumb"
 import { persistWorkspaceLaunchHint, workspaceLaunchUrlForRestore, type WorkspaceShellBootstrapTiming } from "@/lib/workspace-launch"
 import { markWorkspaceLaunch, reportWorkspaceLaunch } from "@/lib/workspace-launch-performance"
 import type { WorkspaceCreateTarget } from "@/components/workspace/WorkspaceCreateModal"
@@ -114,6 +116,8 @@ import type { WorkspaceCreateTarget } from "@/components/workspace/WorkspaceCrea
 const WorkspaceMemberProfileModal = dynamic(() => import("@/components/workspace/WorkspaceMemberProfileModal").then((module) => module.WorkspaceMemberProfileModal))
 const WorkspaceCreateModal = dynamic(() => import("@/components/workspace/WorkspaceCreateModal").then((module) => module.WorkspaceCreateModal))
 const ShellRelationshipContextPanel = dynamic(() => import("@/components/workspace/ShellRelationshipContextPanel").then((module) => module.ShellRelationshipContextPanel))
+/** Where a part of the Today breadcrumb leads: the Clients list, the active client's page, or a section above the page. */
+type TodayCrumbTarget = "clients" | "client" | WorkspaceBreadcrumbPart
 /** The one chat the Today layout docks beside the work: a client's conversation in the client column, or the Comms drawer. */
 // The docked Comms panel: one client's conversation ("column", opened from that client's page), the conversation list
 // ("drawer"), or one lead's text conversation ("lead", opened by Chat on a lead; shown wherever the person is, like the drawer).
@@ -1006,7 +1010,7 @@ function WorkspaceTabsShell({ communicationsReadProtocol = "account-v1", workspa
                         title: titleForUrl(url),
                         customTitle: typeof candidate.customTitle === "string" ? normalizeWorkspaceTabCustomTitle(candidate.customTitle) ?? undefined : undefined,
                         recordTitle: typeof candidate.recordTitle?.url === "string" && typeof candidate.recordTitle?.title === "string"
-                            ? { url: normalizeWorkspaceUrl(candidate.recordTitle.url), title: candidate.recordTitle.title.slice(0, 200) } : undefined,
+                            ? { url: normalizeWorkspaceUrl(candidate.recordTitle.url), title: candidate.recordTitle.title.slice(0, 200), ...(typeof candidate.recordTitle.parent === "string" && candidate.recordTitle.parent ? { parent: candidate.recordTitle.parent.slice(0, 160) } : {}) } : undefined,
                         url,
                         history,
                         historyIndex,
@@ -1615,7 +1619,8 @@ function WorkspaceTabsShell({ communicationsReadProtocol = "account-v1", workspa
                 return
             }
             if (message.type === "record-title" && message.url && typeof message.title === "string") {
-                const recordTitle = { url: normalizeWorkspaceUrl(message.url), title: message.title.slice(0, 200) }
+                const parent = typeof message.parentTitle === "string" ? message.parentTitle.slice(0, 160) : ""
+                const recordTitle: WorkspaceTabRecordTitle = { url: normalizeWorkspaceUrl(message.url), title: message.title.slice(0, 200), ...(parent ? { parent } : {}) }
                 setTabs((existingTabs) => {
                     const updatedTabs = existingTabs.map((tab) => tab.id === message.tabId ? { ...tab, recordTitle } : tab)
                     tabsRef.current = updatedTabs
@@ -2869,24 +2874,37 @@ function WorkspaceTabsShell({ communicationsReadProtocol = "account-v1", workspa
         })) : []
     // Today layout: where the person is, for the top bar (lg up) and the strip (below lg). A client's page is
     // "Clients / name"; a record that belongs to a client adds its own title, and the first two parts are ways back.
+    // Anywhere else the sections above the page come from its address (lib/workspace-breadcrumb.ts), for example
+    // "Settings / SignalHouse / number"; each one the person may open is a way back.
     const clientsHref = `/${workspace.slug}/relationships`
-    const todayTitle = railToday.active ? "Today" : activeRailPath === clientsHref ? "Clients" : workspaceTabDisplayTitle(activeTab)
+    const todayTitle = activeRailPath === `/${workspace.slug}` || activeRailPath === todayHref ? "Today" : activeRailPath === clientsHref ? "Clients" : workspaceTabDisplayTitle(activeTab)
     const crumbClient = layout === "today" ? activeRelationshipContext : null
     // A client's page that reports no context (Connections) is still theirs: the address names the client.
     const activeClientId = activeRelationshipContext?.id ?? (layout === "today" ? clientPageRelationshipId(activeTab.url, workspace.slug) : null)
     // Plain data only: where a part leads is decided when it is pressed (openCrumb), not while rendering.
     const crumbClientName = crumbClient ? crumbClient.primary_person_name?.trim() || crumbClient.business_name?.trim() || "Client" : null
-    const todayCrumbs: Array<{ label: string; target?: "clients" | "client" }> = crumbClientName ? [
+    const crumbParents = layout === "today" && !crumbClientName && !activeIsClientPage
+        ? workspaceBreadcrumbParents(activeTab.url, workspace.slug, workspaceTabRecordParent(activeTab)) : []
+    const todayCrumbs: Array<{ label: string; target?: TodayCrumbTarget }> = crumbClientName ? [
         { label: "Clients", target: canOpenClients ? "clients" : undefined },
         { label: crumbClientName, target: activeIsClientPage || !canOpenClients ? undefined : "client" },
         ...(activeIsClientPage ? [] : [{ label: todayTitle }]),
     ] : activeIsClientPage ? [
         { label: "Clients", target: canOpenClients ? "clients" : undefined },
         { label: todayTitle },
-    ] : [{ label: todayTitle }]
-    function openCrumb(target: "clients" | "client") {
+    ] : [
+        ...crumbParents.map((part) => ({ label: part.label,
+            target: part.destination === "queue" || railDestinations.some((item) => item.key === part.destination) ? part : undefined })),
+        { label: todayTitle },
+    ]
+    function openCrumb(target: TodayCrumbTarget) {
         if (target === "clients") openTodayDestination(clientsHref)
-        else if (activeClientId) void openWorkspaceTab(`${clientsHref}/${activeClientId}`)
+        else if (target === "client") { if (activeClientId) void openWorkspaceTab(`${clientsHref}/${activeClientId}`) }
+        // A section's first page opens the way the sidebar opens it; a page already open is switched to; anything
+        // else is the way up from this page, in place, as the page's own link back would go.
+        else if (target.root) openTodayDestination(target.href)
+        else if (tabsRef.current.some((tab) => tab.url === normalizeWorkspaceUrl(target.href))) void openWorkspaceTab(target.href)
+        else void navigateActiveTab(target.href)
     }
     const activeTabBusy = navigationStateByTab[activeTab.id]?.status === "loading" || refreshingTabIds.has(activeTab.id)
     // Phones in the Today layout: Comms is the full destination, reached from the bottom bar.

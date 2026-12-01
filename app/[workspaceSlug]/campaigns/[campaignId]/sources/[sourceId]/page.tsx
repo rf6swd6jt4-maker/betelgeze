@@ -27,7 +27,7 @@ export default async function CampaignSourcePage({ params }: { params: Promise<{
 
     return <main className="min-h-screen bg-neutral-950 px-4 pb-8 text-white sm:px-6">
         <WorkspaceTopBar userId={user.id} workspace={workspace} currentProduct="client-work" />
-        <div className="mx-auto max-w-4xl pt-5">
+        <div data-workspace-record-parent={loaded.campaign.name} className="mx-auto max-w-4xl pt-5">
             <DetailPageHeader category="Source" reference={shortId(source.id)} title={source.name} subtitle={loaded.campaign.name}
                 labels={<SourceTag source={source} />}
                 facts={[{ label: stats.week === 1 ? "lead this week" : "leads this week", value: stats.week }]}

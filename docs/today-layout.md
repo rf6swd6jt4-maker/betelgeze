@@ -38,7 +38,8 @@ because it lives in the shared primitives and tokens; the structure below is the
   first paint is already laid out: the shell renders the sidebar's width in a style tag and the top bar's offset keys
   on the server-rendered shell root. A person who folded it sees it fold once the stored choice is read.
 - **Top bar.** At `lg` the left corner is a breadcrumb: the destination's name, `Clients / client` on a client's page,
-  `Clients / client / record` on a record of theirs (the first two parts lead back). Below `lg` the strip is the
+  `Clients / client / record` on a record of theirs (the first two parts lead back), and elsewhere the full path from
+  the page's address, such as `Settings / SignalHouse / number` (`lib/workspace-breadcrumb.ts`; each part leads back). Below `lg` the strip is the
   same breadcrumb with the same ways back (see "Phones" below). Search, presence, Comms, New and the account menu are
   unchanged from `md` up.
 - **No client column.** The breadcrumb and the client's page replace it at desktop width, so the work area is never

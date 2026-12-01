@@ -12,6 +12,7 @@ import { loadSetters } from "@/lib/campaigns/flows-server"
 import { formatAppointment, formatMoney, meetingPlaceLabels } from "@/lib/campaigns/model"
 import { loadCampaign, loadCampaignLead, requireCampaigns } from "@/lib/campaigns/server"
 import { clientInitials } from "@/lib/client-rail"
+import { relationshipContextHref } from "@/lib/relationship-context"
 import { formatRelativeTime } from "@/lib/ui/relative-time"
 import { loadSmsNumber } from "@/lib/signalhouse/server"
 import { smsNumberName } from "@/lib/signalhouse/model"
@@ -99,6 +100,7 @@ export default async function CampaignLeadPage({ params }: { params: Promise<{ w
                         <div className={propertyRow}><span className="text-neutral-500">Setter</span><SetterField workspaceSlug={workspace.slug} target="lead" id={lead.id} value={lead.assigned_to} people={setters} /></div>
                         <div className={propertyRow}><span className="text-neutral-500">Phone</span><span className="tabular-nums text-neutral-200">{formatPhone(lead.phone_e164)}</span></div>
                         <div className={propertyRow}><span className="text-neutral-500">Texts from</span>{textsFrom ? <Link href={`/${workspace.slug}/settings/signalhouse/numbers/${textsFrom.id}`} className="truncate text-neutral-200 hover:underline">{smsNumberName(textsFrom)}</Link> : <span className="text-neutral-500">No number picked</span>}</div>
+                        {loaded.campaign.client ? <div className={propertyRow}><span className="text-neutral-500">Customer of</span><Link href={relationshipContextHref("relationships", workspace.slug, loaded.campaign.client.id)} prefetch={false} className="truncate text-neutral-200 hover:underline">{loaded.campaign.client.name}</Link></div> : null}
                         <div className={propertyRow}><span className="text-neutral-500">Email</span><span className="truncate text-neutral-200">{lead.email ?? <span className="text-neutral-500">None given</span>}</span></div>
                         <div className={propertyRow}><span className="text-neutral-500">Business</span><span className="truncate text-neutral-200">{lead.company ?? <span className="text-neutral-500">None given</span>}</span></div>
                         <div className={propertyRow}><span className="text-neutral-500">Texts</span><Status label={lead.sms_consent === "opted_in" ? "Opted in on the form" : "Opted out"} tone={lead.sms_consent === "opted_in" ? "green" : "grey"} /></div>

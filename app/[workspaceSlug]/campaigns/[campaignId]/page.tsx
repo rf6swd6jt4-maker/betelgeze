@@ -2,6 +2,7 @@ import { notFound } from "next/navigation"
 import Link from "@/components/workspace/WorkspaceLink"
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeading, TableRow } from "@/components/list/Table"
 import { Status } from "@/components/ui"
+import { SectionHeading } from "@/components/detail"
 import { WorkspaceTopBar } from "@/components/workspace/WorkspaceTopBar"
 import { SourceTag, leadName } from "@/components/campaigns/CampaignParts"
 import { AddSourceButton } from "@/components/campaigns/AddSourceButton"
@@ -14,11 +15,14 @@ import { TextingNumberField } from "@/components/campaigns/TextingNumberField"
 import { loadUsableSmsNumbers } from "@/lib/signalhouse/server"
 import { sameSmsOwner, smsNumberName } from "@/lib/signalhouse/model"
 import { FlowsTab } from "@/components/campaigns/FlowsTab"
+import { CampaignOwnerChange } from "@/components/campaigns/CampaignOwner"
+import { relationshipContextHref } from "@/lib/relationship-context"
 import { loadCampaignFlowList, loadSetters } from "@/lib/campaigns/flows-server"
 
 export const dynamic = "force-dynamic"
 
 const sourceTone = { live: "green", testing: "yellow", off: "grey" } as const
+const propertyRow = "grid min-h-9 grid-cols-[8rem_minmax(0,1fr)] items-baseline gap-2 py-1.5 text-sm"
 
 function cardLine(lead: CampaignLeadRow, booking: CampaignBookingRow | undefined, source: CampaignSourceRow | undefined) {
     const zone = source?.time_zone ?? "America/Chicago"
@@ -31,14 +35,20 @@ export default async function CampaignPage({ params, searchParams }: { params: P
     const [{ workspaceSlug, campaignId }, query] = await Promise.all([params, searchParams])
     const { workspace, user } = await requireCampaigns(workspaceSlug)
     // The tabs and the source filter switch in place, without another read. Leads are read for the tabs that show
-    // them: a page opened on Sources or Text flows reads them when Pipeline or Leads is first opened.
-    const withLeads = query.tab !== "sources" && query.tab !== "flows"
+    // them: a page opened on Sources, Text flows or Settings reads them when Pipeline or Leads is first opened.
+    const withLeads = query.tab !== "sources" && query.tab !== "flows" && query.tab !== "settings"
     // Text flows switch in place like the other tabs, so their list (two small indexed reads) loads with the page.
     const [loaded, leadData, notBooked, numbers, flowItems, setters] = await Promise.all([loadCampaign(workspace.id, campaignId), withLeads ? loadCampaignLeads(workspace.id, campaignId) : Promise.resolve(null), loadNotBookedCount(workspace.id, campaignId), loadUsableSmsNumbers(workspace.id), /^[0-9a-f-]{36}$/i.test(campaignId) ? loadCampaignFlowList(workspace.id, campaignId) : Promise.resolve([]), withLeads ? loadSetters(workspace.id) : Promise.resolve([])])
     if (!loaded) notFound()
     const { campaign, sources } = loaded
     const base = `/${workspace.slug}/campaigns/${campaign.id}`
     const sourceById = new Map(sources.map(source => [source.id, source]))
+    // Who the campaign is for (docs/client-campaigns.md): the client it was made for, else the workspace itself. Its
+    // numbers are the ones registered to that business, from the read the page already makes for Text flows.
+    const client = campaign.client ? { name: campaign.client.name, href: relationshipContextHref("relationships", workspace.slug, campaign.client.id) } : null
+    const ownerName = client?.name ?? workspace.name
+    const ownNumbers = numbers.filter(number => sameSmsOwner(number.owner, campaign.client_relationship_id))
+    const readyNumbers = ownNumbers.filter(number => number.canSend).length
     const setterFirst = new Map(setters.map(setter => [setter.id, setter.name.split(/\s+/)[0]]))
     const leads: CampaignLeadView[] | null = leadData ? leadData.leads.map(lead => {
         const source = lead.latest_source_id ? sourceById.get(lead.latest_source_id) : undefined
@@ -74,7 +84,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
         <WorkspaceTopBar userId={user.id} workspace={workspace} currentProduct="client-work" />
         <div className="mx-auto max-w-7xl">
             <CampaignSections workspaceSlug={workspace.slug} base={base} leads={leads} limit={leads && leads.length >= CAMPAIGN_LEAD_LIMIT ? CAMPAIGN_LEAD_LIMIT : null}
-                header={{ name: campaign.name, status: campaign.status, notBooked, tags: sources.filter(source => source.status !== "off").map(source => ({ tag: source.tag, tone: source.tag_tone })) }}
+                header={{ name: campaign.name, status: campaign.status, client, notBooked, tags: sources.filter(source => source.status !== "off").map(source => ({ tag: source.tag, tone: source.tag_tone })) }}
                 sources={sources.map(source => ({ id: source.id, tag: source.tag, tone: source.tag_tone }))}
                 actions={<CampaignStatusButton workspaceSlug={workspace.slug} campaignId={campaign.id} status={campaign.status} />}
                 sourceActions={<AddSourceButton workspaceSlug={workspace.slug} campaignId={campaign.id} />}
@@ -85,10 +95,24 @@ export default async function CampaignPage({ params, searchParams }: { params: P
                         <p className="pt-2 text-sm text-neutral-500">Texts from</p>
                         <div className="min-w-0">
                             <TextingNumberField workspaceSlug={workspace.slug} kind="campaign" targetId={campaign.id} value={campaign.sms_number_id ?? null} label="Number this campaign texts from"
-                                options={numbers.filter(number => sameSmsOwner(number.owner, campaign.client_relationship_id)).map(number => ({ id: number.id, name: smsNumberName(number), canSend: number.canSend }))} />
+                                options={ownNumbers.map(number => ({ id: number.id, name: smsNumberName(number), canSend: number.canSend }))} />
                             <p className="mt-1.5 text-xs leading-5 text-neutral-500">{sources.some(source => source.sms_number_id) ? `${sources.filter(source => source.sms_number_id).map(source => source.name).join(", ")} use${sources.filter(source => source.sms_number_id).length > 1 ? "" : "s"} its own number. ` : ""}A lead keeps the number that first texted them. <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">Numbers</Link></p>
                         </div>
-                    </div>} />} />
+                    </div>} />}
+                settings={<section aria-label="Who it is for" className="max-w-2xl pt-5">
+                    <SectionHeading>Who it is for</SectionHeading>
+                    <div className={propertyRow}><span className="text-neutral-500">For</span><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-neutral-200">
+                        {client ? <Link href={client.href} prefetch={false} className="min-w-0 truncate hover:underline">{client.name}</Link> : <span className="min-w-0 truncate">{workspace.name}</span>}
+                        <CampaignOwnerChange workspaceSlug={workspace.slug} campaignId={campaign.id} clientId={campaign.client_relationship_id ?? null} />
+                    </span></div>
+                    <div className={propertyRow}><span className="text-neutral-500">Texts go out as</span><span className="min-w-0 truncate text-neutral-200">{ownerName}</span></div>
+                    <div className={propertyRow}><span className="text-neutral-500">Texting</span>{readyNumbers ? <Status label={readyNumbers === 1 ? "Ready, 1 number" : `Ready, ${readyNumbers} numbers`} tone="green" />
+                        : ownNumbers.length ? <Status label="Waiting on the 10DLC registration" tone="yellow" /> : <Status label="No number yet" tone="grey" />}</div>
+                    <p className="mt-2 text-xs leading-5 text-neutral-500">
+                        {client ? `These are ${client.name}'s customers. Their leads, conversations and opt-outs are kept apart from yours and from other clients'.` : "These are your own leads."}{" "}
+                        {readyNumbers ? "Pick the number on the Text flows tab." : client ? <>Numbers come from the 10DLC registration assigned to {client.name} in <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">SignalHouse settings</Link>.</> : <>Add a number in <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">SignalHouse settings</Link>.</>}
+                    </p>
+                </section>} />
         </div>
     </main>
 }

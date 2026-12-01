@@ -8,6 +8,7 @@ import { RelationshipLinks } from "@/components/relationships/RelationshipLinks"
 import { RelationshipBackgroundEditor, RelationshipBackgroundFields } from "@/components/relationships/RelationshipBackgroundEditor"
 import { ClientActivity, ClientEngagementTrends, ClientOnboardingStatus } from "@/components/relationships/ClientEngagement"
 import { ClientConnections, warmClientConnections } from "@/components/relationships/ClientConnections"
+import { ClientCampaigns, warmClientCampaigns } from "@/components/relationships/ClientCampaigns"
 import { ClientOnboardingSection, warmClientOnboarding } from "@/components/relationships/ClientOnboarding"
 import { RelationshipEngagement } from "@/components/relationships/RelationshipEngagement"
 import { DetailDangerAction, DetailDangerButton, DetailDangerZone, DetailPageHeader, SectionHeading } from "@/components/detail"
@@ -174,16 +175,17 @@ function ClientsTable({ data }: { data: ListSnapshot }) {
 }
 
 /**
- * Today layout: the client's page. Its five tabs are sections of this one route, so the client is a single resident
- * destination and switching tabs is in place. Overview, Work and Files draw on what the page already reads; Onboarding
- * and Connections each make one read the first time they are opened (or pointed at) and then stay mounted. Nothing a
+ * Today layout: the client's page. Its tabs are sections of this one route, so the client is a single resident
+ * destination and switching tabs is in place. Overview, Work and Files draw on what the page already reads; Onboarding,
+ * Connections and (for people who have Campaigns) Campaigns each make one read the first time they are opened (or
+ * pointed at) and then stay mounted. Nothing a
  * hidden section shows is read while it is hidden. See docs/today-layout.md, "Client page".
  */
 function ClientDetail({ data, today }: { data: DetailSnapshot; today: NonNullable<ReturnType<typeof useTodayLayout>> }) {
     const record = data.record
     const navigation = useWorkspaceNavigation()
     const requested = clientPageSection(useSearchParams().get("tab"))
-    const tabs = clientPageTabs(data.workspaceSlug, record.id, data.context?.clientTabs ?? data.context?.allowedDestinations ?? ["relationships"])
+    const tabs = clientPageTabs(data.workspaceSlug, record.id, data.context?.clientTabs ?? data.context?.allowedDestinations ?? ["relationships"], data.canCampaigns)
     const may = (key: ClientPageTabKey) => tabs.some(tab => tab.key === key)
     // A section the person may not open is never shown, whatever the address says.
     const section = may(requested) ? requested : "overview"
@@ -191,7 +193,7 @@ function ClientDetail({ data, today }: { data: DetailSnapshot; today: NonNullabl
     if (!opened.includes(section)) setOpened([...opened, section])
     const target = { workspaceSlug: data.workspaceSlug, relationshipId: record.id, userId: data.userId }
     const go = (key: ClientPageTabKey) => { const tab = tabs.find(entry => entry.key === key); if (tab) navigation?.push(tab.href) }
-    const warm = (key: ClientPageTabKey) => { if (key === "onboarding") warmClientOnboarding(target); else if (key === "connections") warmClientConnections(target) }
+    const warm = (key: ClientPageTabKey) => { if (key === "onboarding") warmClientOnboarding(target); else if (key === "connections") warmClientConnections(target); else if (key === "campaigns") warmClientCampaigns(target) }
     const chatTitle = record.businessName?.trim() || record.name
     const chat = today.chat
     const quietAction = "text-[13px] text-neutral-400 outline-none hover:text-neutral-100 focus-visible:underline"
@@ -254,6 +256,9 @@ function ClientDetail({ data, today }: { data: DetailSnapshot; today: NonNullabl
             </div> : null}
             {may("connections") && opened.includes("connections") ? <div hidden={section !== "connections"} data-client-section="connections" className="pt-5">
                 <ClientConnections {...target} />
+            </div> : null}
+            {may("campaigns") && opened.includes("campaigns") ? <div hidden={section !== "campaigns"} data-client-section="campaigns" className="pt-5">
+                <ClientCampaigns {...target} clientName={record.businessName?.trim() || record.name} />
             </div> : null}
             <div hidden={section !== "files"} data-client-section="files" className="pt-1">
                 <RecordAttachments key={`${data.userId}:${record.id}:attachments`} workspaceSlug={data.workspaceSlug} userId={data.userId} owner="relationship" ownerId={record.id} canEdit={data.canArchive} />

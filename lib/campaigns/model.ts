@@ -92,3 +92,11 @@ export function originOf(value: string) {
         return null
     }
 }
+
+/** The client a campaign is for, as its screens name them (docs/client-campaigns.md). */
+export type CampaignClient = { id: string; name: string }
+
+/** A client's name on a campaign: the business, else the person. The booking page's sender name follows the same rule. */
+export function campaignClientName(row: { business_name?: string | null; primary_person_name?: string | null }) {
+    return row.business_name?.trim() || row.primary_person_name?.trim() || "Client"
+}

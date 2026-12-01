@@ -6,7 +6,7 @@ import { signalHouseObject, signalHouseRequest } from "@/lib/signalhouse/api"
 import { e164ToSignalHouse, inboundLeadFor, sameSmsOwner, signalHousePhoneToE164, smsNumberCanSend } from "@/lib/signalhouse/model"
 import { notifyLeadText } from "@/lib/push/chat-notifications"
 import { storeLeadConversationImage } from "@/lib/onboarding/uploads"
-import { campaignStageLabels, isCampaignStage } from "@/lib/campaigns/model"
+import { campaignClientName, campaignStageLabels, isCampaignStage } from "@/lib/campaigns/model"
 
 /**
  * Lead texts in Comms (docs/comms-leads.md). A lead's conversation is a native conversation of kind "lead" whose
@@ -201,16 +201,26 @@ export async function applyLeadTextStatus(workspaceId: string, envelope: Record<
         .eq("workspace_id", workspaceId).eq("sms_direction", "outbound").in("sms_provider_message_id", ids)
 }
 
-/** What the Comms Leads tab shows for each lead conversation: name, source tag, stage, a link and whether they can be texted. */
+/**
+ * What the Comms Leads tab shows for each lead conversation: name, source tag, stage, a link, whether they can be
+ * texted, and the client whose customer they are (docs/client-campaigns.md; null for the workspace's own leads). The
+ * client's name is words on the row only: it is read beside the sources, only when a lead has a client, and a failed
+ * read leaves the name off rather than failing the list.
+ */
 export async function loadLeadConversationFacts(workspaceId: string, workspaceSlug: string, leadIds: string[]) {
-    const facts = new Map<string, { name: string; lead: { id: string; href: string; firstName: string; tag: string | null; tagTone: string | null; stageLabel: string; canText: boolean } }>()
+    const facts = new Map<string, { name: string; lead: { id: string; href: string; firstName: string; tag: string | null; tagTone: string | null; stageLabel: string; canText: boolean; client: string | null } }>()
     const ids = [...new Set(leadIds)].slice(0, 1000)
     if (!ids.length) return facts
-    const { data: leads, error } = await supabaseAdmin.from("campaign_leads").select("id, first_name, last_name, company, stage, sms_consent, latest_campaign_id, latest_source_id").eq("workspace_id", workspaceId).in("id", ids)
+    const { data: leads, error } = await supabaseAdmin.from("campaign_leads").select("id, first_name, last_name, company, stage, sms_consent, latest_campaign_id, latest_source_id, client_relationship_id").eq("workspace_id", workspaceId).in("id", ids)
     fail(error, "load the leads")
     const sourceIds = [...new Set((leads ?? []).flatMap(lead => lead.latest_source_id ? [lead.latest_source_id as string] : []))]
-    const { data: sources } = sourceIds.length ? await supabaseAdmin.from("campaign_sources").select("id, tag, tag_tone").eq("workspace_id", workspaceId).in("id", sourceIds) : { data: [] }
+    const clientIds = [...new Set((leads ?? []).flatMap(lead => lead.client_relationship_id ? [lead.client_relationship_id as string] : []))]
+    const [{ data: sources }, { data: clients }] = await Promise.all([
+        sourceIds.length ? supabaseAdmin.from("campaign_sources").select("id, tag, tag_tone").eq("workspace_id", workspaceId).in("id", sourceIds) : Promise.resolve({ data: [] as { id: string; tag: string; tag_tone: string }[] }),
+        clientIds.length ? supabaseAdmin.from("relationships").select("id, primary_person_name, business_name").eq("workspace_id", workspaceId).in("id", clientIds) : Promise.resolve({ data: [] as { id: string; primary_person_name: string | null; business_name: string | null }[] }),
+    ])
     const sourceById = new Map((sources ?? []).map(source => [source.id as string, source]))
+    const clientById = new Map((clients ?? []).map(client => [client.id as string, campaignClientName(client)]))
     for (const lead of leads ?? []) {
         const source = lead.latest_source_id ? sourceById.get(lead.latest_source_id as string) : undefined
         const name = [lead.first_name, lead.last_name].filter(Boolean).join(" ")
@@ -222,6 +232,7 @@ export async function loadLeadConversationFacts(workspaceId: string, workspaceSl
                 tag: (source?.tag as string | undefined) ?? null, tagTone: (source?.tag_tone as string | undefined) ?? null,
                 stageLabel: isCampaignStage(lead.stage) ? campaignStageLabels[lead.stage] : String(lead.stage),
                 canText: lead.sms_consent === "opted_in",
+                client: lead.client_relationship_id ? clientById.get(lead.client_relationship_id as string) ?? null : null,
             },
         })
     }

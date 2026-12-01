@@ -60,7 +60,7 @@ export type NativeConversation = {
     id: string
     kind: "direct" | "team" | "lead"
     /** A lead's text conversation (docs/comms-leads.md): who they are and whether they can be texted. */
-    lead?: { id: string; href: string; firstName: string; tag: string | null; tagTone: string | null; stageLabel: string; canText: boolean }
+    lead?: { id: string; href: string; firstName: string; tag: string | null; tagTone: string | null; stageLabel: string; canText: boolean; /** The client whose customer this lead is; null or absent for the workspace's own leads. Words on the row only. */ client?: string | null }
     system?: boolean
     teamId: string | null
     title: string

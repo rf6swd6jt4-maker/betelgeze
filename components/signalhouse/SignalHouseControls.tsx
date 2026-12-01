@@ -2,11 +2,11 @@
 
 import { useState, useTransition, type FormEvent } from "react"
 import { useRouter } from "@/components/workspace/WorkspaceNavigation"
-import { Button, CenteredDialog } from "@/components/ui"
+import { Button, CenteredDialog, Selector } from "@/components/ui"
 import { DetailDangerButton } from "@/components/detail"
 import { runWorkspaceMutation } from "@/lib/workspace-mutations"
 import {
-    addSmsNumbersAction, connectSignalHouseAction, disconnectSignalHouseAction, labelSmsNumberAction, removeSmsNumberAction, sendTestTextAction, syncSignalHouseAction,
+    addSmsNumbersAction, connectSignalHouseAction, disconnectSignalHouseAction, labelSmsNumberAction, removeSmsNumberAction, sendTestTextAction, setRegistrationOwnerAction, syncSignalHouseAction,
 } from "@/app/[workspaceSlug]/settings/signalhouse/actions"
 
 /** The same face as the Selector's input appearance, so fields line up with choices. */
@@ -127,4 +127,23 @@ export function RemoveSmsNumberButton({ workspaceSlug, numberId, blockedReason }
             onClick={() => void run(() => removeSmsNumberAction(workspaceSlug, numberId), () => router.push(`/${workspaceSlug}/settings/signalhouse`))}>{pending ? "Removing…" : "Remove from Betelgeze"}</DetailDangerButton>
         {error ? <span role="alert" className="text-xs text-red-300">{error}</span> : null}
     </span>
+}
+
+/**
+ * The business a 10DLC registration was made for: the workspace itself or one of its clients. A campaign may only text
+ * from numbers on a registration of its own business, so this is what lets a client's campaign text. The server
+ * refuses the change while campaigns, sources or leads use the registration's numbers.
+ */
+export function RegistrationOwnerField({ workspaceSlug, registrationId, value, ownName, clients }: {
+    workspaceSlug: string; registrationId: string; value: string | null; ownName: string; clients: { id: string; name: string; person: string | null }[]
+}) {
+    const { run, pending, error } = useAction()
+    const OWN = "__own"
+    return <div className="flex min-w-0 flex-col gap-1">
+        <Selector appearance="compact" ariaLabel="Business this registration is for" disabled={pending} value={value ?? OWN}
+            title="Registered for" description="Its numbers text for this business only."
+            options={[{ value: OWN, label: ownName }, ...clients.map(client => ({ value: client.id, label: client.name, description: client.person ?? undefined, searchText: `${client.name} ${client.person ?? ""}` }))]}
+            onChange={next => { const to = next === OWN ? null : next; if (to !== value) void run(() => setRegistrationOwnerAction(workspaceSlug, registrationId, to)) }} />
+        {error ? <p role="alert" className="max-w-64 text-xs leading-4 text-red-300">{error}</p> : null}
+    </div>
 }

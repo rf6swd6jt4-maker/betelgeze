@@ -31,10 +31,31 @@ Migration `20261201010000_campaign_client_ownership.sql`, additive:
 - **An inbound text:** one more indexed read (the number's registration) in the webhook, after the delivery is stored and answered. It is on no screen's path.
 - **Writes:** the lead's unique index is replaced one for one. A lead insert and a change of a lead's campaign run one small trigger with a primary-key read.
 
+## The screens (step 2)
+
+Everything here is for owners and admins who have Campaigns, as before. A client's own staff see none of it.
+
+- **New campaign** asks who it is for: the workspace itself (the default) or one of its current clients, with one line on whether that business can text yet. `…/campaigns/new?client=<id>` starts on a client.
+- **A campaign's header** says `For {client}` and links to the client's page. Its **Settings** tab says who it is for, the name its texts go out under, and whether a number is ready. **Change** opens a dialog; the database allows it only while the campaign has no leads. The number is still picked on Text flows, from that business's numbers only.
+- **The sidebar** lists the workspace's own campaigns first, then campaigns for clients under a small `For clients` label, each named by its client with the campaign's name after it.
+- **A client's page** has a **Campaigns** tab (between Connections and Files and notes): the client's campaigns as rows (name, how many not booked, status), `New campaign`, and one line on whether the client can be texted.
+- **SignalHouse settings**: every 10DLC registration has a **For** choice, the workspace or a client. Changing it is refused while campaigns, sources or leads use its numbers. A number's row names its client.
+- **A lead's page** has a `Customer of` row on a client's campaign. **Comms → Leads** adds the client's name to the row's small line (`SMS · Summit Garage Doors · Repairs · Booked`). That is wording only: no read, unread or alert rule changed.
+
+Speed (app_speed.md §2):
+
+- **Campaign and lead pages, and the sidebar:** the client's name comes inside the campaign read they already make (a joined column). No request is added.
+- **New campaign and SignalHouse settings:** one bounded read of the workspace's clients (up to 500 names), in parallel with the reads the page already makes. New campaign also reads the numbers, in the same parallel step.
+- **Changing who a campaign is for:** the clients are read when Change is pressed, never with the campaign page.
+- **The client page's Campaigns tab:** nothing is read until the tab is first opened or pointed at. Then one request makes two parallel reads, plus one for lead counts when the client has campaigns.
+- **Comms → Leads:** the leads read carries one more column. The clients' names are read beside the sources (in parallel), and only when a listed lead belongs to a client, so nothing is added for the workspace's own leads. If that read fails the name is left off.
+
+Not built in this step, and why: the plan's opt-out count on the Settings tab would add a count read to every opening of a campaign's page, so it is left out; a lead's own opt-out shows on the lead. The stage-names choice comes with step 3, where it takes effect.
+
 ## Evidence
 
 - `scripts/validate-client-campaigns-sql.mjs` replays every migration and checks ten behaviours, including: one lead per phone per business, a repeat form updating only its own lead, the inbound lookup never crossing businesses, STOP staying with one business, the owner not changing, no payment on a client's campaign, and browser roles reaching none of it. It runs in CI.
-- `tests/client-campaigns.test.ts`.
+- `tests/client-campaigns.test.ts`, and `tests/client-campaign-screens.test.ts` for step 2.
 - **Not verified:** a real text to a client's customer. That needs a client with an approved 10DLC registration and a number.
 
 ## Rollout and rollback
@@ -46,6 +67,6 @@ Rollback: revert the application. Keep the columns and the index. The earlier ap
 
 ## Still to come
 
-Step 2, the screens: who a new campaign is for, the campaign's Settings tab, a Campaigns tab on the client's page, a "For" picker on each registration, and the client's name in the sidebar and Comms. Step 3, wording: stage names per campaign, `{sender_name}` in flows, and the client's name on the booking page.
+Step 3, wording: stage names per campaign (chosen on the campaign's Settings tab), `{sender_name}` in flows, and the client's name on the booking page.
 
 Not planned here: access for the client's own staff, payments on a client's campaign, registering brands or buying numbers through SignalHouse's API, new source types, and the client's name in push notifications.

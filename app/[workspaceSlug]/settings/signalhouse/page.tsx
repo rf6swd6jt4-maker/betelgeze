@@ -3,8 +3,8 @@ import { DetailPageHeader, SectionHeading } from "@/components/detail"
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeading, TableRow } from "@/components/list/Table"
 import { Status } from "@/components/ui"
 import { WorkspaceTopBar } from "@/components/workspace/WorkspaceTopBar"
-import { AddSmsNumbers, SignalHouseAccountActions, SignalHouseConnectForm } from "@/components/signalhouse/SignalHouseControls"
-import { requireCampaigns } from "@/lib/campaigns/server"
+import { AddSmsNumbers, RegistrationOwnerField, SignalHouseAccountActions, SignalHouseConnectForm } from "@/components/signalhouse/SignalHouseControls"
+import { loadCampaignClients, requireCampaigns } from "@/lib/campaigns/server"
 import { loadSignalHouse, loadSmsNumberUse } from "@/lib/signalhouse/server"
 import { formatSmsNumber, registrationStatusLabels, smsNumberCanSend } from "@/lib/signalhouse/model"
 import { formatRelativeTime } from "@/lib/ui/relative-time"
@@ -18,7 +18,10 @@ const sevenDay = (health: Record<string, unknown>) => (health.sevenDay && typeof
 export default async function SignalHousePage({ params }: { params: Promise<{ workspaceSlug: string }> }) {
     const { workspaceSlug } = await params
     const { workspace, user } = await requireCampaigns(workspaceSlug)
-    const [loaded, use] = await Promise.all([loadSignalHouse(workspace.id), loadSmsNumberUse(workspace.id)])
+    // The clients are read with the account (one more bounded read, in parallel) so each registration can say whose it is.
+    const [loaded, use, clients] = await Promise.all([loadSignalHouse(workspace.id), loadSmsNumberUse(workspace.id), loadCampaignClients(workspace.id)])
+    const clientName = new Map(clients.map(client => [client.id, client.name]))
+    const ownerOf = (accountId: string, externalId: string | null) => loaded.registrations.find(item => item.account_id === accountId && item.external_id === externalId)?.client_relationship_id ?? null
     const account = loaded.accounts[0] ?? null
     const statusOf = new Map(loaded.registrations.map(registration => [`${registration.account_id}:${registration.external_id}`, registration.status]))
     const added = loaded.numbers.filter(number => number.added_at && !number.removed_at)
@@ -56,15 +59,16 @@ export default async function SignalHousePage({ params }: { params: Promise<{ wo
 
                 <section aria-label="10DLC registrations">
                     <SectionHeading count={loaded.registrations.length}>10DLC registrations</SectionHeading>
-                    <p className="mb-2 max-w-3xl text-xs leading-5 text-neutral-500">Carriers only deliver texts from numbers on an active registration. SignalHouse calls these campaigns; they are separate from your campaigns here, and are made and approved in SignalHouse.</p>
+                    <p className="mb-2 max-w-3xl text-xs leading-5 text-neutral-500">Carriers only deliver texts from numbers on an active registration. SignalHouse calls these campaigns; they are separate from your campaigns here, and are made and approved in SignalHouse. Each one belongs to one business: a campaign texts only from numbers registered for the business it is for.</p>
                     <Table ariaLabel="10DLC registrations" className="max-sm:[&_thead]:hidden">
-                        <TableHead><TableHeading>Registration</TableHeading><TableHeading className="max-sm:hidden">Use case</TableHeading><TableHeading numeric className="max-sm:hidden">Numbers</TableHeading><TableHeading>Status</TableHeading></TableHead>
+                        <TableHead><TableHeading>Registration</TableHeading><TableHeading>For</TableHeading><TableHeading className="max-sm:hidden">Use case</TableHeading><TableHeading numeric className="max-sm:hidden">Numbers</TableHeading><TableHeading>Status</TableHeading></TableHead>
                         <TableBody>{loaded.registrations.length ? loaded.registrations.map(registration => <TableRow key={registration.id}>
-                            <TableCell primary className="w-full max-w-0 sm:w-[40%]"><span className="block truncate font-mono text-xs">{registration.external_id}</span>{registration.description ? <span className="block truncate text-xs font-normal text-neutral-500">{registration.description}</span> : null}</TableCell>
+                            <TableCell primary className="w-full max-w-0 sm:w-[32%]"><span className="block truncate font-mono text-xs">{registration.external_id}</span>{registration.description ? <span className="block truncate text-xs font-normal text-neutral-500">{registration.description}</span> : null}</TableCell>
+                            <TableCell><RegistrationOwnerField workspaceSlug={workspace.slug} registrationId={registration.id} value={registration.client_relationship_id ?? null} ownName={workspace.name} clients={clients} /></TableCell>
                             <TableCell className="max-sm:hidden">{registration.usecase.replace(/_/g, " ").toLowerCase().replace(/^\w/, letter => letter.toUpperCase()) || "–"}</TableCell>
                             <TableCell numeric className="max-sm:hidden">{loaded.numbers.filter(number => number.registration_external_id === registration.external_id).length}</TableCell>
                             <TableCell><Status label={registrationStatusLabels[registration.status] ?? (registration.status || "Unknown")} tone={registration.status === "ACTIVE" ? "green" : registration.status === "REJECTED" || registration.status === "EXPIRED" ? "red" : "yellow"} /></TableCell>
-                        </TableRow>) : <TableEmpty columns={4}>No 10DLC registrations in this group yet.</TableEmpty>}</TableBody>
+                        </TableRow>) : <TableEmpty columns={5}>No 10DLC registrations in this group yet.</TableEmpty>}</TableBody>
                     </Table>
                 </section>
 
@@ -77,10 +81,11 @@ export default async function SignalHousePage({ params }: { params: Promise<{ wo
                             const health = sevenDay(number.health)
                             const ready = smsNumberCanSend(number, statusOf.get(`${number.account_id}:${number.registration_external_id}`))
                             const users = usedBy(number.id)
+                            const owner = ownerOf(number.account_id, number.registration_external_id)
                             return <TableRow key={number.id}>
                                 <TableCell primary className="w-full max-w-0 max-sm:h-14 sm:w-[30%]">
                                     <span className="flex min-w-0 flex-col"><Link data-table-open href={`/${workspace.slug}/settings/signalhouse/numbers/${number.id}`} prefetch={false} className="min-w-0 truncate text-sm tabular-nums hover:underline sm:text-[13px]">{formatSmsNumber(number.phone_e164)}</Link>
-                                        <span className="min-w-0 truncate text-xs font-normal text-neutral-500">{number.label || registrationName(number.account_id, number.registration_external_id)}</span></span>
+                                        <span className="min-w-0 truncate text-xs font-normal text-neutral-500">{number.label || registrationName(number.account_id, number.registration_external_id)}{owner ? ` · for ${clientName.get(owner) ?? "a client"}` : ""}</span></span>
                                 </TableCell>
                                 <TableCell className="max-md:hidden">{users.length ? <span className="block max-w-56 truncate">{users.join(", ")}</span> : <span className="text-neutral-600">Not used</span>}</TableCell>
                                 <TableCell numeric className="max-sm:hidden">{typeof health.messagesSent === "number" ? health.messagesSent.toLocaleString("en-US") : "–"}</TableCell>
@@ -97,7 +102,7 @@ export default async function SignalHousePage({ params }: { params: Promise<{ wo
                     <ul className="flex max-w-3xl list-disc flex-col gap-1.5 pl-5 text-sm text-neutral-300 marker:text-neutral-600">
                         <li>SignalHouse handles STOP and HELP and stops texts to anyone who has opted out.</li>
                         <li>A lead keeps the number that first texted them, so their replies stay in one conversation.</li>
-                        <li>A reply is matched to its lead by phone number. If one person is a lead in two campaigns on the same number, it goes to the one texted most recently.</li>
+                        <li>A reply reaches the lead of the business its number is registered for. The same person can be a lead of two businesses, each with its own conversation and its own opt-out.</li>
                         <li>A number only sends while its 10DLC registration is active.</li>
                     </ul>
                 </section>

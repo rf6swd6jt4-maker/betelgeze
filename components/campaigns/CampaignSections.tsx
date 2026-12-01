@@ -13,7 +13,7 @@ import { CampaignLeadsPlaceholder } from "@/components/campaigns/CampaignLoading
 import { LeadChatButton } from "@/components/campaigns/LeadChatButton"
 import { CAMPAIGN_STAGES, campaignStageLabels, type CampaignStage, type CampaignTagTone } from "@/lib/campaigns/model"
 
-export const CAMPAIGN_TABS = ["pipeline", "leads", "sources", "flows"] as const
+export const CAMPAIGN_TABS = ["pipeline", "leads", "sources", "flows", "settings"] as const
 export type CampaignTab = (typeof CAMPAIGN_TABS)[number]
 
 /** One lead as the pipeline and the leads list show it, with its times already written out by the server. */
@@ -34,15 +34,15 @@ export function campaignSectionHref(base: string, tab: CampaignTab, source: stri
 /**
  * A campaign's sections. They are read with the page, so the tabs and the source filter switch in place
  * (docs/ui-standards.md, "Client page"): the address changes and can be shared, and the header never reloads. A page
- * opened on Sources or Text flows has not read its leads (`leads` is null); Pipeline or Leads reads them once, in the
+ * opened on Sources, Text flows or Settings has not read its leads (`leads` is null); Pipeline or Leads reads them once, in the
  * background, under a placeholder for that section only.
  */
-export function CampaignSections({ workspaceSlug, base, header, actions, sourceActions, sources, leads, limit, sourcesTable, flows }: {
+export function CampaignSections({ workspaceSlug, base, header, actions, sourceActions, sources, leads, limit, sourcesTable, flows, settings }: {
     workspaceSlug: string; base: string
-    header: { name: string; status: string; notBooked: number; tags: { tag: string; tone: CampaignTagTone }[] }
+    header: { name: string; status: string; notBooked: number; tags: { tag: string; tone: CampaignTagTone }[]; client?: { name: string; href: string } | null }
     actions: ReactNode; sourceActions: ReactNode
     sources: SourceChip[]; leads: CampaignLeadView[] | null; limit: number | null
-    sourcesTable: ReactNode; flows: ReactNode
+    sourcesTable: ReactNode; flows: ReactNode; settings: ReactNode
 }) {
     const navigation = useWorkspaceNavigation()
     const router = useRouter()
@@ -85,6 +85,7 @@ export function CampaignSections({ workspaceSlug, base, header, actions, sourceA
         { key: "leads", label: "Leads", href: campaignSectionHref(base, "leads", source), count: leads?.length },
         { key: "sources", label: "Sources", href: campaignSectionHref(base, "sources", null), count: sources.length },
         { key: "flows", label: "Text flows", href: campaignSectionHref(base, "flows", null) },
+        { key: "settings", label: "Settings", href: campaignSectionHref(base, "settings", null) },
     ]
     const filterRail = sources.length && leads ? <FilterRail ariaLabel="Filter by source">
         <FilterRailLink href={campaignSectionHref(base, tab, null)} selected={!source} instant={{ param: "source", value: null }}>All <FilterRailCount>{all.length}</FilterRailCount></FilterRailLink>
@@ -107,7 +108,7 @@ export function CampaignSections({ workspaceSlug, base, header, actions, sourceA
         : <div className="mt-5 flex items-center gap-3 text-sm text-neutral-400">Leads are not shown yet.<Button size="sm" variant="secondary" onClick={readLeads}>Show leads</Button></div>
 
     return <>
-        <CampaignPageHeader name={header.name} status={header.status} notBooked={header.notBooked} tags={header.tags} tabs={tabs} active={tab} onSelect={select}
+        <CampaignPageHeader name={header.name} status={header.status} client={header.client} notBooked={header.notBooked} tags={header.tags} tabs={tabs} active={tab} onSelect={select}
             actions={<>{actions}{tab === "sources" ? sourceActions : null}</>} />
 
         {needsLeads ? unread : null}
@@ -151,5 +152,6 @@ export function CampaignSections({ workspaceSlug, base, header, actions, sourceA
 
         {tab === "sources" ? sourcesTable : null}
         {tab === "flows" ? flows : null}
+        {tab === "settings" ? settings : null}
     </>
 }

@@ -1,6 +1,6 @@
 # Client on a campaign
 
-Status: step 1 of 3 built (ownership in the database and the sending rules; no screen changes yet). Apply `20261201010000_campaign_client_ownership.sql` in production before the application: the campaign pages read its columns. Still a pilot, behind `CAMPAIGNS_PILOT_USERS` (owners and admins only).
+Status: all three steps are live since 1 December 2026 (ownership in the database and the sending rules, the screens, wording per campaign), and `20261201010000_campaign_client_ownership.sql` is applied in production. What was checked, and what was not, is under "Rollout record" below. Still a pilot, behind `CAMPAIGNS_PILOT_USERS` (owners and admins only).
 
 Why: Campaigns assumed one business, the workspace, was doing the texting. To run text automations for a client's customers, a campaign must be able to belong to that client: their customers, their name, their numbers, their opt-outs. The plan was approved on 1 December 2026. The screens are drawn in the Client campaigns mockup (https://claude.ai/artifact/NSR9EuM7ATLoAJr99BF5yY).
 
@@ -81,6 +81,37 @@ Speed: the stage set comes with the campaign row the pages already read. In Comm
 2. Merge. The existing campaign behaves as before; nothing visible changes in this step.
 
 Rollback: revert the application. Keep the columns and the index. The earlier application works against them, because every existing campaign and lead is the workspace's own.
+
+### Rollout record (1 December 2026)
+
+**The migration.** Applied through the Supabase SQL editor on the user's word ("Yes, apply it"). The text in the editor was compared line by line with the file before it ran; the result was "Success. No rows returned". Checked afterwards:
+
+- the five new columns exist, `campaign_leads_workspace_id_phone_e164_key` is gone, and `campaign_leads_owner_phone`, `campaigns_client` and `campaign_leads_client` exist;
+- the triggers `campaign_owner_guard` and `campaign_lead_owner` are enabled;
+- the six functions' bodies equal the repository's, and browser roles cannot run them;
+- no row changed: 3 campaigns, 2 leads and 1 registration, all the workspace's own, all on the `sales` stage names.
+
+**Before any merge**, the earlier application was opened against the migrated database, signed in as a pilot owner: the existing campaign's pipeline, its leads, a lead, its sources, a source, its text flows and one flow read as before, and so did the public booking page.
+
+**The reads the screens add** were sent to production's API with the public key, which may read none of these tables. Every column and every link between tables resolved (an unknown column answers `42703`, an unknown link `PGRST200`; the real reads reached "permission denied" and returned no rows).
+
+**The merges.** Each had 9 of 9 checks passed on its commit, and each production deployment completed.
+
+| Step | Pull request | Merge commit | Note |
+| --- | --- | --- | --- |
+| 1, ownership and sending rules | 103 | `bfacded4` | |
+| 2, the screens | 104 | `eaf71c1b` | One check was re-run: a font download failed during the CI build. It passed. |
+| 3, wording | 105 | `757415c2` | |
+
+**After each deployment**, in the live application as a pilot owner:
+
+- step 1: the existing campaign, a lead, a source, the text flows and SignalHouse settings read as before; the booking pages answered;
+- step 2: the campaign's Settings tab ("Who it is for"), "For" on New campaign (the workspace, and a client preselected from the client's page), the Change dialog listing the workspace and its clients (closed without saving), the sidebar's Campaigns, the Campaigns tab on a client's page (empty, with the line on texting), and "For" on the 10DLC registration;
+- step 3: "Stage names" on the Settings tab, unchanged stage words on the pipeline, the leads list and a lead, the sender's name offered in the flow editor, and the booking pages still under the workspace's name and logo.
+
+**Not verified in production.** No campaign belongs to a client yet, so these have only the SQL validator and the tests behind them: the sidebar's "For clients" group, "For {client}" on a campaign, "Customer of" on a lead, the client's name in Comms, stage names other than Sales calls, `{sender_name}` filled with a client's name, and a client's booking page without the workspace's logo. Also not exercised: assigning a registration to a client, creating a campaign, and any text sent or received.
+
+**Why the screens were first seen after their merge.** A local server cannot show signed-in pages: in development `localhost` is the sign-in host and sends workspace pages to the live application, and the local browser key is a placeholder, so nobody can sign in there. The screens were therefore checked in the live application straight after each deployment, behind the pilot gate.
 
 ## Still to come
 

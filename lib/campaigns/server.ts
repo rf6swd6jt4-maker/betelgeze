@@ -6,7 +6,8 @@ import { requireWorkspace } from "@/lib/workspaces"
 import { campaignsPilotEnabled } from "@/lib/campaigns/pilot"
 import type { CampaignStage, CampaignTagTone, CampaignSourceStatus, MeetingPlace } from "@/lib/campaigns/model"
 
-export type CampaignRow = { id: string; name: string; status: string; created_at: string; sms_number_id?: string | null }
+/** `client_relationship_id` is the client the campaign is for; null means the workspace's own (docs/client-campaigns.md). */
+export type CampaignRow = { id: string; name: string; status: string; created_at: string; sms_number_id?: string | null; client_relationship_id?: string | null; stage_set?: string }
 export type CampaignSourceRow = {
     id: string; campaign_id: string; name: string; tag: string; tag_tone: CampaignTagTone; page_url: string | null; allowed_origins: string[]
     status: CampaignSourceStatus; intake_key: string; books: boolean; booking_slug: string | null; meeting_title: string; meeting_minutes: number
@@ -52,7 +53,7 @@ export async function loadCampaigns(workspaceId: string) {
 export async function loadCampaign(workspaceId: string, campaignId: string) {
     if (!/^[0-9a-f-]{36}$/i.test(campaignId)) return null
     const [campaign, sources] = await Promise.all([
-        supabaseAdmin.from("campaigns").select("id, name, status, created_at, sms_number_id").eq("workspace_id", workspaceId).eq("id", campaignId).neq("status", "archived").maybeSingle(),
+        supabaseAdmin.from("campaigns").select("id, name, status, created_at, sms_number_id, client_relationship_id, stage_set").eq("workspace_id", workspaceId).eq("id", campaignId).neq("status", "archived").maybeSingle(),
         supabaseAdmin.from("campaign_sources").select(SOURCE_FIELDS).eq("workspace_id", workspaceId).eq("campaign_id", campaignId).order("created_at").limit(50),
     ])
     fail(campaign.error, "the campaign"); fail(sources.error, "sources")

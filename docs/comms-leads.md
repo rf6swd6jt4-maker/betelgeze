@@ -14,7 +14,7 @@ A lead's text conversation is a **native conversation of a new kind, `lead`** (`
 
 Texts travel through SignalHouse (`docs/signalhouse.md`):
 
-- **Inbound:** `MESSAGE_RECEIVED` on a connected number finds the lead by phone (the one texted most recently on that number, else the most recent lead with that phone in the workspace), creates their conversation if needed, and stores the text as an inbound message. A text from an unknown phone is kept in `signalhouse_webhook_events` and not shown yet.
+- **Inbound:** `MESSAGE_RECEIVED` on a connected number finds the lead by the business that owns the number and the sender's phone ([Client on a campaign](client-campaigns.md); changed on 1 December 2026 with the user's permission, recorded in `app-alerts.md`). The number's 10DLC registration says which business it texts for: the workspace itself, or a client. There is one lead per phone per business, and another business's lead is never used. The lead's conversation is created if needed and the text stored as an inbound message. A text to an unknown number, or from a phone that is not that business's lead, is kept in `signalhouse_webhook_events` and not shown yet.
 - **Outbound:** the Leads composer sends through `POST /message/sms` from the lead's number (the one that first texted them, else their source's, else the campaign's), stores the message with the staff sender, and records the number on the lead (`campaign_leads.sms_number_id`) the first time.
 - **Delivery:** `MESSAGE_DELIVERED`, `MESSAGE_FAILED`, `SMS_FAILED` update the message's `sms_status`.
 - **Opt-outs:** SignalHouse enforces STOP. A send that SignalHouse blocks is shown as failed.

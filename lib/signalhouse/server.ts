@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto"
 import { supabaseAdmin } from "@/lib/supabase/admin"
 import { decryptWorkspaceIntegration, encryptIntegrationCredential } from "@/lib/workspace-integrations"
 import { signalHouseList, signalHouseObject, signalHouseRequest, SignalHouseError } from "@/lib/signalhouse/api"
-import { SIGNALHOUSE_GROUP_ID, SIGNALHOUSE_WEBHOOK_EVENTS, e164ToSignalHouse, signalHouseKeyExpiry, signalHousePhoneToE164, smsNumberCanSend } from "@/lib/signalhouse/model"
+import { SIGNALHOUSE_GROUP_ID, SIGNALHOUSE_WEBHOOK_EVENTS, e164ToSignalHouse, sameSmsOwner, signalHouseKeyExpiry, signalHousePhoneToE164, smsNumberCanSend, type SmsOwner } from "@/lib/signalhouse/model"
 
 export type SignalHouseAccountRow = {
     id: string; workspace_id: string; group_id: string; name: string; key_hint: string; key_expires_at: string | null; webhook_id: string | null
     status: "connected" | "needs_attention" | "disconnected"; last_synced_at: string | null; last_webhook_at: string | null; last_error: string | null; created_at: string
 }
-export type SignalHouseRegistrationRow = { id: string; account_id: string; external_id: string; usecase: string; description: string; status: string; synced_at: string }
+/** `client_relationship_id` is the business the registration was made for: a client, or null for the workspace itself. */
+export type SignalHouseRegistrationRow = { id: string; account_id: string; external_id: string; usecase: string; description: string; status: string; synced_at: string; client_relationship_id: string | null; brand_external_id: string | null }
 export type SmsNumberRow = {
     id: string; account_id: string; phone_e164: string; label: string; registration_external_id: string | null; status: string; capabilities: string[]
     health: Record<string, unknown>; added_at: string | null; removed_at: string | null; synced_at: string
@@ -35,20 +36,25 @@ export async function loadSignalHouse(workspaceId: string) {
     const ids = (accounts ?? []).map(account => account.id)
     if (!ids.length) return { accounts: [] as SignalHouseAccountRow[], registrations: [] as SignalHouseRegistrationRow[], numbers: [] as SmsNumberRow[] }
     const [registrations, numbers] = await Promise.all([
-        supabaseAdmin.from("signalhouse_registrations").select("id, account_id, external_id, usecase, description, status, synced_at").in("account_id", ids).order("external_id"),
+        supabaseAdmin.from("signalhouse_registrations").select("id, account_id, external_id, usecase, description, status, synced_at, client_relationship_id, brand_external_id").in("account_id", ids).order("external_id"),
         supabaseAdmin.from("campaign_sms_numbers").select(NUMBER_FIELDS).in("account_id", ids).order("phone_e164").limit(1000),
     ])
     fail(registrations.error, "load registrations"); fail(numbers.error, "load numbers")
     return { accounts: (accounts ?? []) as SignalHouseAccountRow[], registrations: (registrations.data ?? []) as SignalHouseRegistrationRow[], numbers: (numbers.data ?? []) as SmsNumberRow[] }
 }
 
-/** Numbers the workspace has added, on connected accounts, with whether each can send now. */
-export async function loadUsableSmsNumbers(workspaceId: string) {
+/**
+ * Numbers the workspace has added, on connected accounts, with whether each can send now and the business it texts for
+ * (`owner`: the client its registration was made for, or null for the workspace itself). Given an `owner`, only that
+ * business's numbers: a campaign is only ever offered its own (docs/client-campaigns.md).
+ */
+export async function loadUsableSmsNumbers(workspaceId: string, owner?: SmsOwner) {
     const loaded = await loadSignalHouse(workspaceId)
-    const statusOf = new Map(loaded.registrations.map(registration => [`${registration.account_id}:${registration.external_id}`, registration.status]))
-    return loaded.numbers.filter(number => number.added_at && !number.removed_at).map(number => ({
-        ...number, canSend: smsNumberCanSend(number, statusOf.get(`${number.account_id}:${number.registration_external_id}`)),
-    }))
+    const registrationOf = new Map(loaded.registrations.map(registration => [`${registration.account_id}:${registration.external_id}`, registration]))
+    return loaded.numbers.filter(number => number.added_at && !number.removed_at).map(number => {
+        const registration = registrationOf.get(`${number.account_id}:${number.registration_external_id}`)
+        return { ...number, canSend: smsNumberCanSend(number, registration?.status), owner: registration?.client_relationship_id ?? null }
+    }).filter(number => owner === undefined || sameSmsOwner(number.owner, owner))
 }
 
 /** Which campaigns and sources use each number, and how many leads are texting with it. */
@@ -156,6 +162,7 @@ export async function syncSignalHouseAccount(workspaceId: string, accountId: str
         const registrations = campaigns.map(item => ({
             workspace_id: workspaceId, account_id: accountId, external_id: String(item.campaignId ?? item._id ?? "").slice(0, 100),
             usecase: String(item.usecase ?? "").slice(0, 100), description: String(item.description ?? "").slice(0, 2000), status: String(item.status ?? "").slice(0, 40), synced_at: now,
+            brand_external_id: item.brandId ? String(item.brandId).slice(0, 100) : null,
         })).filter(item => item.external_id)
         if (registrations.length) {
             const { error } = await supabaseAdmin.from("signalhouse_registrations").upsert(registrations, { onConflict: "account_id,external_id" })
@@ -233,11 +240,13 @@ export async function labelSmsNumber(workspaceId: string, numberId: string, labe
  * New leads use it; leads already texting keep their number unless `moveConversations` is set.
  */
 export async function setTextingNumber(input: { workspaceId: string; target: { kind: "campaign" | "source"; id: string }; numberId: string | null; moveConversations: boolean }) {
+    let numberOwner: SmsOwner | undefined
     if (input.numberId) {
         const usable = await loadUsableSmsNumbers(input.workspaceId)
         const number = usable.find(item => item.id === input.numberId)
         if (!number) return { ok: false as const, error: "That number is not available here." }
         if (!number.canSend) return { ok: false as const, error: "That number cannot send yet: its 10DLC registration is not active." }
+        numberOwner = number.owner
     } else if (input.target.kind === "campaign") {
         return { ok: false as const, error: "Pick a number for the campaign." }
     }
@@ -245,6 +254,14 @@ export async function setTextingNumber(input: { workspaceId: string; target: { k
     const { data: row, error: readError } = await supabaseAdmin.from(table).select(input.target.kind === "campaign" ? "id, sms_number_id" : "id, campaign_id, sms_number_id").eq("id", input.target.id).eq("workspace_id", input.workspaceId).maybeSingle()
     fail(readError, "load it")
     if (!row) return { ok: false as const, error: "Not found." }
+    if (input.numberId) {
+        // A campaign texts only from numbers registered to the business it belongs to.
+        const campaignId = input.target.kind === "campaign" ? input.target.id : (row as { campaign_id?: string }).campaign_id ?? ""
+        const { data: campaign, error: ownerError } = await supabaseAdmin.from("campaigns").select("client_relationship_id").eq("id", campaignId).eq("workspace_id", input.workspaceId).maybeSingle()
+        fail(ownerError, "load the campaign")
+        if (!campaign) return { ok: false as const, error: "Not found." }
+        if (!sameSmsOwner(numberOwner, campaign.client_relationship_id as string | null)) return { ok: false as const, error: "That number is registered to another business, so this campaign cannot text from it." }
+    }
     const { error } = await supabaseAdmin.from(table).update({ sms_number_id: input.numberId, updated_at: new Date().toISOString() }).eq("id", input.target.id).eq("workspace_id", input.workspaceId)
     fail(error, "save the number")
     if (input.moveConversations) {
@@ -260,6 +277,40 @@ export async function setTextingNumber(input: { workspaceId: string; target: { k
         const { error: moveError } = await query
         fail(moveError, "move the conversations")
     }
+    return { ok: true as const }
+}
+
+/**
+ * Says which business a 10DLC registration was made for: one of the workspace's clients, or null for the workspace
+ * itself. Its numbers then belong to that business. Refused while a campaign, source or lead of another business
+ * still texts from one of its numbers, so nobody's texts change sender by accident.
+ */
+export async function setRegistrationOwner(workspaceId: string, registrationId: string, owner: SmsOwner) {
+    if (!/^[0-9a-f-]{36}$/i.test(registrationId) || (owner !== null && !/^[0-9a-f-]{36}$/i.test(owner))) return { ok: false as const, error: "Not found." }
+    const { data: registration, error } = await supabaseAdmin.from("signalhouse_registrations").select("id, account_id, external_id, client_relationship_id").eq("id", registrationId).eq("workspace_id", workspaceId).maybeSingle()
+    fail(error, "load the registration")
+    if (!registration) return { ok: false as const, error: "Registration not found." }
+    if (sameSmsOwner(registration.client_relationship_id as string | null, owner)) return { ok: true as const }
+    if (owner) {
+        const { data: client, error: clientError } = await supabaseAdmin.from("relationships").select("id").eq("id", owner).eq("workspace_id", workspaceId).neq("status", "archived").maybeSingle()
+        fail(clientError, "load the client")
+        if (!client) return { ok: false as const, error: "Client not found." }
+    }
+    const { data: numbers, error: numberError } = await supabaseAdmin.from("campaign_sms_numbers").select("id").eq("workspace_id", workspaceId).eq("account_id", registration.account_id).eq("registration_external_id", registration.external_id).limit(1000)
+    fail(numberError, "load its numbers")
+    const numberIds = (numbers ?? []).map(number => number.id as string)
+    if (numberIds.length) {
+        const [campaigns, sources, leads] = await Promise.all([
+            supabaseAdmin.from("campaigns").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).neq("status", "archived").in("sms_number_id", numberIds),
+            supabaseAdmin.from("campaign_sources").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).in("sms_number_id", numberIds),
+            supabaseAdmin.from("campaign_leads").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).in("sms_number_id", numberIds),
+        ])
+        fail(campaigns.error, "check its numbers"); fail(sources.error, "check its numbers"); fail(leads.error, "check its numbers")
+        // Anything using these numbers belongs to the current owner, so a change of owner would cross businesses.
+        if ((campaigns.count ?? 0) + (sources.count ?? 0) + (leads.count ?? 0) > 0) return { ok: false as const, error: "Its numbers are in use. Pick other numbers for those campaigns first; leads who are texting keep their number." }
+    }
+    const { error: saveError } = await supabaseAdmin.from("signalhouse_registrations").update({ client_relationship_id: owner }).eq("id", registration.id).eq("workspace_id", workspaceId)
+    fail(saveError, "save who it is for")
     return { ok: true as const }
 }
 

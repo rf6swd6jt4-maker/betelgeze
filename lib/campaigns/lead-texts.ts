@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin"
 import { campaignsPilotEnabled } from "@/lib/campaigns/pilot"
 import { decryptWorkspaceIntegration } from "@/lib/workspace-integrations"
 import { signalHouseObject, signalHouseRequest } from "@/lib/signalhouse/api"
-import { e164ToSignalHouse, signalHousePhoneToE164, smsNumberCanSend } from "@/lib/signalhouse/model"
+import { e164ToSignalHouse, inboundLeadFor, sameSmsOwner, signalHousePhoneToE164, smsNumberCanSend } from "@/lib/signalhouse/model"
 import { notifyLeadText } from "@/lib/push/chat-notifications"
 import { storeLeadConversationImage } from "@/lib/onboarding/uploads"
 import { campaignStageLabels, isCampaignStage } from "@/lib/campaigns/model"
@@ -48,9 +48,12 @@ export async function ensureLeadConversation(workspaceId: string, leadId: string
     return conversationId
 }
 
-type LeadForText = { id: string; first_name: string; last_name: string | null; company: string | null; phone_e164: string; sms_consent: string; sms_number_id: string | null; latest_source_id: string | null; latest_campaign_id: string }
+type LeadForText = { id: string; first_name: string; last_name: string | null; company: string | null; phone_e164: string; sms_consent: string; sms_number_id: string | null; latest_source_id: string | null; latest_campaign_id: string; client_relationship_id: string | null }
 
-/** The number a lead texts with: the one that first texted them, else their source's, else the campaign's. */
+/**
+ * The number a lead texts with: the one that first texted them, else their source's, else the campaign's. `owner` is the
+ * business its 10DLC registration was made for (null for the workspace itself).
+ */
 async function leadNumber(workspaceId: string, lead: LeadForText) {
     let numberId = lead.sms_number_id
     if (!numberId && lead.latest_source_id) numberId = (await supabaseAdmin.from("campaign_sources").select("sms_number_id").eq("id", lead.latest_source_id).eq("workspace_id", workspaceId).maybeSingle()).data?.sms_number_id ?? null
@@ -59,11 +62,11 @@ async function leadNumber(workspaceId: string, lead: LeadForText) {
     const { data: number } = await supabaseAdmin.from("campaign_sms_numbers").select("id, account_id, phone_e164, status, registration_external_id, added_at, removed_at").eq("id", numberId).eq("workspace_id", workspaceId).maybeSingle()
     if (!number || !number.added_at || number.removed_at) return null
     const [{ data: registration }, { data: account }] = await Promise.all([
-        supabaseAdmin.from("signalhouse_registrations").select("status").eq("account_id", number.account_id).eq("external_id", number.registration_external_id ?? "").maybeSingle(),
+        supabaseAdmin.from("signalhouse_registrations").select("status, client_relationship_id").eq("account_id", number.account_id).eq("external_id", number.registration_external_id ?? "").maybeSingle(),
         supabaseAdmin.from("signalhouse_accounts").select("id, status, config_encrypted").eq("id", number.account_id).maybeSingle(),
     ])
     if (!account || account.status === "disconnected") return null
-    return { ...number, canSend: smsNumberCanSend(number, registration?.status), apiKey: decryptWorkspaceIntegration(account.config_encrypted).api_key ?? "" }
+    return { ...number, canSend: smsNumberCanSend(number, registration?.status), owner: (registration?.client_relationship_id as string | null | undefined) ?? null, apiKey: decryptWorkspaceIntegration(account.config_encrypted).api_key ?? "" }
 }
 
 export type LeadTextImage = { bytes: Uint8Array; fileName: string; mimeType: string }
@@ -82,12 +85,14 @@ export async function sendLeadText(input: { workspaceId: string; userId: string;
     if (!body && !input.image) return failed("invalid", "Write a message first.")
     if (body.length > LEAD_TEXT_LIMIT) return failed("invalid", `Texts are limited to ${LEAD_TEXT_LIMIT} characters.`)
     if (!/^[0-9a-f-]{36}$/i.test(input.clientRequestId)) return failed("invalid", "Please retry.")
-    const { data: lead, error } = await supabaseAdmin.from("campaign_leads").select("id, first_name, last_name, company, phone_e164, sms_consent, sms_number_id, latest_source_id, latest_campaign_id").eq("id", input.leadId).eq("workspace_id", input.workspaceId).maybeSingle()
+    const { data: lead, error } = await supabaseAdmin.from("campaign_leads").select("id, first_name, last_name, company, phone_e164, sms_consent, sms_number_id, latest_source_id, latest_campaign_id, client_relationship_id").eq("id", input.leadId).eq("workspace_id", input.workspaceId).maybeSingle()
     fail(error, "load the lead")
     if (!lead) return failed("not_found", "Lead not found.")
     if (lead.sms_consent !== "opted_in") return failed("opted_out", "They opted out of texts, so nothing can be sent.")
     const number = await leadNumber(input.workspaceId, lead as LeadForText)
     if (!number) return failed("no_number", "No texting number for this lead. Pick one on the campaign's Text flows tab.")
+    // A business only ever texts from its own registered numbers: a client's lead never gets a text from another business's number.
+    if (!sameSmsOwner(number.owner, lead.client_relationship_id)) return failed("cannot_send", "That number is registered to another business. Pick one of this campaign's own numbers.")
     if (!number.canSend || !number.apiKey) return failed("cannot_send", "Its number cannot send yet: its 10DLC registration is not active.")
     const conversationId = await ensureLeadConversation(input.workspaceId, lead.id, input.userId)
 
@@ -143,9 +148,11 @@ export async function sendLeadText(input: { workspaceId: string; userId: string;
 }
 
 /**
- * A lead's text from SignalHouse (MESSAGE_RECEIVED). Finds the lead by phone on that number (else the most recent lead
- * with that phone), stores the text in their conversation and alerts its participants. Returns null when no lead
- * matches (the event stays stored for later), else who replied, so their text flows can act on it.
+ * A lead's text from SignalHouse (MESSAGE_RECEIVED). The number it was sent to belongs to one business (the workspace
+ * itself, or the client its registration was made for); the lead is that business's lead with the sender's phone, and
+ * never another business's. The text is stored in their conversation and alerts its participants. Returns null when
+ * the number is not one of ours or that business has no such lead (the event stays stored for later), else who
+ * replied, so their text flows can act on it.
  */
 export async function recordInboundLeadText(workspaceId: string, accountId: string, envelope: Record<string, unknown>) {
     const meta = envelope.metaData && typeof envelope.metaData === "object" ? envelope.metaData as Record<string, unknown> : {}
@@ -155,19 +162,25 @@ export async function recordInboundLeadText(workspaceId: string, accountId: stri
     const providerId = String(message._id ?? envelope.identifier ?? "").slice(0, 100)
     const body = String(message.messageBody ?? "").slice(0, 8000)
     if (!from || !to || !providerId || !body.trim()) return null
-    const { data: number } = await supabaseAdmin.from("campaign_sms_numbers").select("id").eq("account_id", accountId).eq("phone_e164", to).maybeSingle()
-    const leads = await supabaseAdmin.from("campaign_leads").select("id, first_name, last_name, company, sms_number_id").eq("workspace_id", workspaceId).eq("phone_e164", from).order("last_submitted_at", { ascending: false }).limit(10)
+    const { data: number } = await supabaseAdmin.from("campaign_sms_numbers").select("id, registration_external_id").eq("account_id", accountId).eq("phone_e164", to).maybeSingle()
+    if (!number) return null
+    const { data: registration } = number.registration_external_id
+        ? await supabaseAdmin.from("signalhouse_registrations").select("client_relationship_id").eq("account_id", accountId).eq("external_id", number.registration_external_id).maybeSingle()
+        : { data: null }
+    const owner = (registration?.client_relationship_id as string | null | undefined) ?? null
+    const base = supabaseAdmin.from("campaign_leads").select("id, first_name, last_name, company, sms_number_id, client_relationship_id").eq("workspace_id", workspaceId).eq("phone_e164", from)
+    const leads = await (owner ? base.eq("client_relationship_id", owner) : base.is("client_relationship_id", null)).order("last_submitted_at", { ascending: false }).limit(2)
     fail(leads.error, "find the lead")
-    const lead = (number ? leads.data?.find(item => item.sms_number_id === number.id) : undefined) ?? leads.data?.[0]
+    const lead = inboundLeadFor((leads.data ?? []) as { id: string; first_name: string; last_name: string | null; company: string | null; sms_number_id: string | null; client_relationship_id: string | null }[], owner)
     if (!lead) return null
     const conversationId = await ensureLeadConversation(workspaceId, lead.id)
     const { data: stored, error } = await supabaseAdmin.from("workspace_native_messages").insert({
-        workspace_id: workspaceId, conversation_id: conversationId, body, sms_direction: "inbound", sms_status: "received", sms_provider_message_id: providerId, sms_number_id: number?.id ?? null,
+        workspace_id: workspaceId, conversation_id: conversationId, body, sms_direction: "inbound", sms_status: "received", sms_provider_message_id: providerId, sms_number_id: number.id,
     }).select("id, created_at").single()
     if (error?.code === "23505") return { leadId: lead.id as string, body, fresh: false }
     fail(error, "save the text")
     const updates: Record<string, unknown> = {}
-    if (!lead.sms_number_id && number) updates.sms_number_id = number.id
+    if (!lead.sms_number_id) updates.sms_number_id = number.id
     if (STOP_WORDS.has(body.trim().toUpperCase())) Object.assign(updates, { sms_consent: "opted_out", updated_at: new Date().toISOString() })
     if (Object.keys(updates).length) await supabaseAdmin.from("campaign_leads").update(updates).eq("id", lead.id).eq("workspace_id", workspaceId)
     const name = [lead.first_name, lead.last_name].filter(Boolean).join(" ")

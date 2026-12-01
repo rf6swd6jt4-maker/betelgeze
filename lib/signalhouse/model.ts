@@ -27,6 +27,21 @@ export function smsNumberCanSend(number: { status: string; registration_external
     return number.status === "READY" && Boolean(number.registration_external_id) && registrationStatus === "ACTIVE"
 }
 
+/** The business a number texts for: the client its 10DLC registration was made for, or null for the workspace itself. */
+export type SmsOwner = string | null
+
+export function sameSmsOwner(a: SmsOwner | undefined, b: SmsOwner | undefined) {
+    return (a ?? null) === (b ?? null)
+}
+
+/**
+ * The lead an inbound text belongs to: the lead of the business that owns the number it was sent to. A lead of another
+ * business with the same phone is never used (docs/client-campaigns.md; app-alerts.md, 1 December 2026).
+ */
+export function inboundLeadFor<T extends { client_relationship_id: string | null }>(leads: readonly T[], owner: SmsOwner) {
+    return leads.find(lead => sameSmsOwner(lead.client_relationship_id, owner)) ?? null
+}
+
 export function smsNumberName(number: { phone_e164: string; label: string } | null | undefined) {
     if (!number) return "No number"
     return number.label ? `${formatSmsNumber(number.phone_e164)} · ${number.label}` : formatSmsNumber(number.phone_e164)

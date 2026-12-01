@@ -201,6 +201,8 @@ jobs:
         run: node scripts/validate-comms-leads-sql.mjs
       - name: Validate text flows start, stop and claim runs once per lead
         run: node scripts/validate-text-flows-sql.mjs
+      - name: Validate client campaigns keep leads, numbers and opt-outs within one business
+        run: node scripts/validate-client-campaigns-sql.mjs
       - name: Validate encrypted device counts, previews, search and rollback
         run: node scripts/device-unread-progressive/production-checks.mjs "$RUNNER_TEMP/device-unread-production-sql.json"
       - name: Compare optimized shared read RPC with the exact prior definition

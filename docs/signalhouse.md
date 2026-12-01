@@ -26,7 +26,7 @@ Read from SignalHouse's API reference (https://app2.signalhouse.io/docs) and its
 Migration `20261124010000_signalhouse_numbers.sql`, all service-only (RLS on, grants revoked):
 
 - `signalhouse_accounts`: one per connected group per workspace (more than one is allowed; the page shows the first). Holds the encrypted key and secret, key expiry, webhook id, status and last read/webhook times.
-- `signalhouse_registrations`: 10DLC registrations as last read.
+- `signalhouse_registrations`: 10DLC registrations as last read. Since `20261201010000`, each also says which business it was registered for (`client_relationship_id`: a client, or null for the workspace itself) and carries SignalHouse's brand id; its numbers belong to that business, and a campaign texts only from its own business's numbers ([Client on a campaign](client-campaigns.md)).
 - `campaign_sms_numbers`: every number in a connected account; `added_at` while the workspace uses it, `removed_at` when it leaves. A number SignalHouse no longer lists is marked `RELEASED`.
 - `campaigns.sms_number_id`, `campaign_sources.sms_number_id`, `campaign_leads.sms_number_id`: nullable; existing rows are untouched.
 - `signalhouse_webhook_events`: each delivery once (`delivery_id` unique), with its envelope.

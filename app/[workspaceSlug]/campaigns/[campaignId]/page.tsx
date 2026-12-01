@@ -8,14 +8,14 @@ import { SourceTag, leadName } from "@/components/campaigns/CampaignParts"
 import { AddSourceButton } from "@/components/campaigns/AddSourceButton"
 import { CampaignSections, type CampaignLeadView } from "@/components/campaigns/CampaignSections"
 import { CampaignStatusButton } from "@/components/campaigns/CampaignStatusButton"
-import { campaignSourceStatusLabels, formatAppointment, formatMoney, formatShortAppointment } from "@/lib/campaigns/model"
+import { campaignSourceStatusLabels, campaignStageSetSummary, formatAppointment, formatMoney, formatShortAppointment, isCampaignStageSet } from "@/lib/campaigns/model"
 import { CAMPAIGN_LEAD_LIMIT, loadCampaign, loadCampaignLeads, loadNotBookedCount, requireCampaigns, type CampaignBookingRow, type CampaignLeadRow, type CampaignSourceRow } from "@/lib/campaigns/server"
 import { formatRelativeTime } from "@/lib/ui/relative-time"
 import { TextingNumberField } from "@/components/campaigns/TextingNumberField"
 import { loadUsableSmsNumbers } from "@/lib/signalhouse/server"
 import { sameSmsOwner, smsNumberName } from "@/lib/signalhouse/model"
 import { FlowsTab } from "@/components/campaigns/FlowsTab"
-import { CampaignOwnerChange } from "@/components/campaigns/CampaignOwner"
+import { CampaignOwnerChange, CampaignStageSetField } from "@/components/campaigns/CampaignOwner"
 import { relationshipContextHref } from "@/lib/relationship-context"
 import { loadCampaignFlowList, loadSetters } from "@/lib/campaigns/flows-server"
 
@@ -84,12 +84,12 @@ export default async function CampaignPage({ params, searchParams }: { params: P
         <WorkspaceTopBar userId={user.id} workspace={workspace} currentProduct="client-work" />
         <div className="mx-auto max-w-7xl">
             <CampaignSections workspaceSlug={workspace.slug} base={base} leads={leads} limit={leads && leads.length >= CAMPAIGN_LEAD_LIMIT ? CAMPAIGN_LEAD_LIMIT : null}
-                header={{ name: campaign.name, status: campaign.status, client, notBooked, tags: sources.filter(source => source.status !== "off").map(source => ({ tag: source.tag, tone: source.tag_tone })) }}
+                header={{ name: campaign.name, status: campaign.status, client, stageSet: campaign.stage_set, notBooked, tags: sources.filter(source => source.status !== "off").map(source => ({ tag: source.tag, tone: source.tag_tone })) }}
                 sources={sources.map(source => ({ id: source.id, tag: source.tag, tone: source.tag_tone }))}
                 actions={<CampaignStatusButton workspaceSlug={workspace.slug} campaignId={campaign.id} status={campaign.status} />}
                 sourceActions={<AddSourceButton workspaceSlug={workspace.slug} campaignId={campaign.id} />}
                 sourcesTable={sourcesTable}
-                flows={<FlowsTab workspaceSlug={workspace.slug} campaignId={campaign.id} base={base} items={flowItems}
+                flows={<FlowsTab workspaceSlug={workspace.slug} campaignId={campaign.id} base={base} items={flowItems} stageSet={campaign.stage_set}
                     sources={sources.map(source => ({ id: source.id, tag: source.tag, tone: source.tag_tone, books: source.books, pays: source.pay_amount_cents !== null }))}
                     numberField={<div className="grid gap-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3">
                         <p className="pt-2 text-sm text-neutral-500">Texts from</p>
@@ -99,7 +99,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
                             <p className="mt-1.5 text-xs leading-5 text-neutral-500">{sources.some(source => source.sms_number_id) ? `${sources.filter(source => source.sms_number_id).map(source => source.name).join(", ")} use${sources.filter(source => source.sms_number_id).length > 1 ? "" : "s"} its own number. ` : ""}A lead keeps the number that first texted them. <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">Numbers</Link></p>
                         </div>
                     </div>} />}
-                settings={<section aria-label="Who it is for" className="max-w-2xl pt-5">
+                settings={<div className="flex max-w-2xl flex-col gap-8 pt-5"><section aria-label="Who it is for">
                     <SectionHeading>Who it is for</SectionHeading>
                     <div className={propertyRow}><span className="text-neutral-500">For</span><span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-neutral-200">
                         {client ? <Link href={client.href} prefetch={false} className="min-w-0 truncate hover:underline">{client.name}</Link> : <span className="min-w-0 truncate">{workspace.name}</span>}
@@ -112,7 +112,12 @@ export default async function CampaignPage({ params, searchParams }: { params: P
                         {client ? `These are ${client.name}'s customers. Their leads, conversations and opt-outs are kept apart from yours and from other clients'.` : "These are your own leads."}{" "}
                         {readyNumbers ? "Pick the number on the Text flows tab." : client ? <>Numbers come from the 10DLC registration assigned to {client.name} in <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">SignalHouse settings</Link>.</> : <>Add a number in <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">SignalHouse settings</Link>.</>}
                     </p>
-                </section>} />
+                </section>
+                <section aria-label="Stage names">
+                    <SectionHeading>Stage names</SectionHeading>
+                    <div className={propertyRow}><span className="text-neutral-500">Stages read as</span><CampaignStageSetField workspaceSlug={workspace.slug} campaignId={campaign.id} value={campaign.stage_set ?? "sales"} /></div>
+                    <p className="mt-2 text-xs leading-5 text-neutral-500">{campaignStageSetSummary(isCampaignStageSet(campaign.stage_set) ? campaign.stage_set : "sales")}, with Paid, not booked, No-show and Lost unchanged. Only the words change: the stages, and what moves a lead between them, are the same for every campaign.</p>
+                </section></div>} />
         </div>
     </main>
 }

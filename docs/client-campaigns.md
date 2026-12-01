@@ -50,7 +50,24 @@ Speed (app_speed.md §2):
 - **The client page's Campaigns tab:** nothing is read until the tab is first opened or pointed at. Then one request makes two parallel reads, plus one for lead counts when the client has campaigns.
 - **Comms → Leads:** the leads read carries one more column. The clients' names are read beside the sources (in parallel), and only when a listed lead belongs to a client, so nothing is added for the workspace's own leads. If that read fails the name is left off.
 
-Not built in this step, and why: the plan's opt-out count on the Settings tab would add a count read to every opening of a campaign's page, so it is left out; a lead's own opt-out shows on the lead. The stage-names choice comes with step 3, where it takes effect.
+Not built, and why: the plan's opt-out count on the Settings tab would add a count read to every opening of a campaign's page, so it is left out; a lead's own opt-out shows on the lead.
+
+## Wording per campaign (step 3)
+
+- **Stage names.** A campaign's Settings tab has **Stage names**: Sales calls (the names used so far), Home services, or Appointments. Only four words change, and nothing else: the stages, the rules that move a lead and the stored values stay the same for every campaign.
+
+  | Stage | Sales calls | Home services | Appointments |
+  | --- | --- | --- | --- |
+  | `not_booked` | Not booked | New | New |
+  | `booked` | Booked | Estimate booked | Appointment booked |
+  | `showed` | Showed | Estimate done | Came in |
+  | `sold` | Sold | Won | Patient |
+
+  Paid, not booked, No-show and Lost read the same in every set. The pipeline, the leads table, the lead's page (its stage choice, its activity, and **Mark sold / Mark won / Mark as patient**), text flows and the Comms Leads row all ask the campaign's set (`campaignStageLabel` in `lib/campaigns/model.ts`).
+- **`{sender_name}`** is a new field in text flows: the campaign's client, else the workspace. Starter flows added to a client's campaign say `from {sender_name}` where the workspace's own say `from Scaylup`. A lead with no setter hears from `the {client} team` on a client's campaign. On the workspace's own campaigns that fallback and the starter wording are unchanged.
+- **The booking page** of a client's campaign shows the client's name and not the agency's logo. The embedded page already shows neither.
+
+Speed: the stage set comes with the campaign row the pages already read. In Comms it comes with the sources read (a joined column). The flow worker reads the campaign's sender beside the source it already reads, in parallel; if that read fails the text goes out worded as the workspace's own. Adding starter flows makes one small read. The client's booking page makes one read fewer (no logo).
 
 ## Evidence
 
@@ -67,6 +84,6 @@ Rollback: revert the application. Keep the columns and the index. The earlier ap
 
 ## Still to come
 
-Step 3, wording: stage names per campaign (chosen on the campaign's Settings tab), `{sender_name}` in flows, and the client's name on the booking page.
+Nothing further is planned under this heading.
 
 Not planned here: access for the client's own staff, payments on a client's campaign, registering brands or buying numbers through SignalHouse's API, new source types, and the client's name in push notifications.

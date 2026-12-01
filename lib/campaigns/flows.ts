@@ -3,7 +3,7 @@
  * server. Labels and checks follow the Campaigns mockup's "Text flows".
  */
 // @ts-expect-error Node's built-in TypeScript test runner requires the source extension.
-import { campaignStageLabels, type CampaignStage } from "./model.ts"
+import { campaignStageLabel, campaignStageLabels, type CampaignStage } from "./model.ts"
 
 export const FLOW_TRIGGERS = {
     new: "A lead comes in",
@@ -56,6 +56,7 @@ export const FLOW_FIELD_INFO = {
     first_name: "Their first name",
     business: "Their business name",
     setter_first_name: "Their setter's first name",
+    sender_name: "The business the texts are from: the campaign's client, or you",
     booking_link: "Their source's booking page, with their details filled in",
     payment_link: "The page that pays for their held time",
     hold_until: "When their held time is released",
@@ -170,7 +171,7 @@ export function flowHasAppointment(flow: Pick<FlowSettings, "trigger" | "trigger
 
 /** The fields a flow's texts may use: what its leads have when it starts. */
 export function flowFields(flow: Pick<FlowSettings, "trigger" | "triggerStage">): FlowField[] {
-    return ["first_name", "business", "setter_first_name", "booking_link",
+    return ["first_name", "business", "setter_first_name", "sender_name", "booking_link",
         ...(flow.trigger === "hold" ? ["appointment_time", "hold_until", "payment_link"] as const : []),
         ...(flowHasAppointment(flow) ? ["appointment_time", "meeting_details"] as const : [])]
 }
@@ -242,21 +243,21 @@ export function waitText(step: Extract<FlowStep, { kind: "wait" }>) {
     return `${step.amount} ${step.amount === 1 ? step.unit.replace(/s$/, "") : step.unit}`
 }
 
-export function actionText(step: Extract<FlowStep, { kind: "act" }>, setterName?: (id: string) => string | null) {
-    if (step.action === "stage") return `Move them to ${step.value && has(campaignStageLabels, step.value) ? campaignStageLabels[step.value] : "a stage"}`
+export function actionText(step: Extract<FlowStep, { kind: "act" }>, setterName?: (id: string) => string | null, stageSet?: string | null) {
+    if (step.action === "stage") return `Move them to ${step.value && has(campaignStageLabels, step.value) ? campaignStageLabel(stageSet, step.value) : "a stage"}`
     if (step.action === "assign") return `Assign them to ${(step.value && setterName?.(step.value)) || "a setter"}`
     return FLOW_ACTIONS[step.action]
 }
 
-export function stepSummary(step: FlowStep, setterName?: (id: string) => string | null) {
+export function stepSummary(step: FlowStep, setterName?: (id: string) => string | null, stageSet?: string | null) {
     if (step.kind === "text") return `${step.image ? "Picture and text: " : ""}${step.body.trim() ? step.body : "Empty text"}`
     if (step.kind === "wait") return waitText(step)
     if (step.kind === "if") return `${FLOW_CONDITIONS[step.condition].toLowerCase()}, or the flow ends`
-    return actionText(step, setterName)
+    return actionText(step, setterName, stageSet)
 }
 
-export function triggerText(flow: Pick<FlowSettings, "trigger" | "triggerStage">) {
-    return `${FLOW_TRIGGERS[flow.trigger]}${flow.trigger === "stage" && flow.triggerStage ? ` · ${campaignStageLabels[flow.triggerStage]}` : ""}`
+export function triggerText(flow: Pick<FlowSettings, "trigger" | "triggerStage">, stageSet?: string | null) {
+    return `${FLOW_TRIGGERS[flow.trigger]}${flow.trigger === "stage" && flow.triggerStage ? ` · ${campaignStageLabel(stageSet, flow.triggerStage)}` : ""}`
 }
 
 // ---------- Sending hours in the lead's time zone ----------

@@ -8,7 +8,7 @@ Status: pilot. Campaigns is shown only to people listed in `CAMPAIGNS_PILOT_USER
 
 - A **campaign** has one or more **sources**. A source is one landing page: its own intake key, a tag (name and colour) that marks its leads, allowed origins, and a status (`testing`, `live`, `off`). Leads from a Testing source are Test leads.
 - **After the form** a source either collects leads (they wait in Not booked for the team) or collects and books (visitors go to its booking page).
-- A booking source has a public **booking page** at `/book/<booking address>`: meeting name, length, place, time zone, days, hours, notice and how far ahead. Each source keeps its own times; two sources can book the same hour.
+- A booking source has a public **booking page** at `/book/<booking address>`: meeting name, length, place, time zone, days, hours, notice and how far ahead. Each source keeps its own times; two sources can book the same hour. On a client's campaign the page carries the client's name and not the agency's logo (`docs/client-campaigns.md`).
 - A booking source may **take payment**: an amount (at least $0.50), how long a picked time is held (10, 15, 20 or 30 minutes), and a refund rule shown on the page.
 
 ## Booking flow

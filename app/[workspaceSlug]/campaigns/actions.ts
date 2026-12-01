@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin"
 import { ADMIN_ACTIONS, loadCampaign, loadCampaignClients, loadCampaignSource, requireCampaigns, runCampaignAdmin, type CampaignAdminAction } from "@/lib/campaigns/server"
 import { loadUsableSmsNumbers } from "@/lib/signalhouse/server"
 import { testLeadInput } from "@/lib/campaigns/test-lead"
+import { isCampaignStageSet } from "@/lib/campaigns/model"
 import { ensureLeadConversation } from "@/lib/campaigns/lead-texts"
 
 /** One owner/admin command for the Campaigns screens; the database function checks access again. */
@@ -134,4 +135,10 @@ export async function leadMarkCommand(workspaceSlug: string, input: { kind: "set
     }
     revalidatePath(`/${workspace.slug}/campaigns`, "layout")
     return { ok: true as const }
+}
+
+/** The campaign's stage names (docs/client-campaigns.md). Words only: the stages and what moves a lead stay the same. */
+export async function setCampaignStageSet(workspaceSlug: string, campaignId: string, stageSet: string) {
+    if (!isCampaignStageSet(stageSet)) return { ok: false as const, error: "Unknown stage names." }
+    return campaignCommand(workspaceSlug, "update_campaign", { campaign_id: campaignId, stage_set: stageSet })
 }

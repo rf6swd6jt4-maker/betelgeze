@@ -1,10 +1,10 @@
 import { RoundPill, SquarePill } from "@/components/ui"
 import { StageLabel } from "@/components/ui/RelationshipStage"
-import { campaignStageLabels, campaignStageMarks, formatAppointment, formatMoney, isCampaignStage, type CampaignStage } from "@/lib/campaigns/model"
+import { campaignStageLabel, campaignStageMarks, formatAppointment, formatMoney, isCampaignStage, type CampaignStage } from "@/lib/campaigns/model"
 import type { CampaignSourceRow } from "@/lib/campaigns/server"
 
-export function CampaignStageLabel({ stage, className = "" }: { stage: CampaignStage; className?: string }) {
-    return <StageLabel label={campaignStageLabels[stage]} tone={campaignStageMarks[stage]} className={className} />
+export function CampaignStageLabel({ stage, stageSet, className = "" }: { stage: CampaignStage; stageSet?: string | null; className?: string }) {
+    return <StageLabel label={campaignStageLabel(stageSet, stage)} tone={campaignStageMarks[stage]} className={className} />
 }
 
 /** A source's tag: an attached-thing pill in the source's chosen tone. */
@@ -24,7 +24,7 @@ export function leadName(lead: { first_name: string; last_name: string | null })
 }
 
 /** One activity line for a lead event, in the source's time zone. */
-export function eventText(event: { kind: string; detail: Record<string, unknown> }, timeZone: string, sourceName: (id: string) => string | null) {
+export function eventText(event: { kind: string; detail: Record<string, unknown> }, timeZone: string, sourceName: (id: string) => string | null, stageSet?: string | null) {
     const at = (value: unknown) => typeof value === "string" ? formatAppointment(value, timeZone) : "a time"
     const detail = event.detail ?? {}
     switch (event.kind) {
@@ -53,7 +53,7 @@ export function eventText(event: { kind: string; detail: Record<string, unknown>
         case "setter_set": return detail.setter_id ? `Setter set${detail.flow ? ` by ${String(detail.flow)}` : ""}` : "Setter removed"
         case "confirmed": return `Appointment confirmed${detail.word ? ` (replied ${String(detail.word)})` : detail.flow ? ` by ${String(detail.flow)}` : ""}`
         case "stage_changed": {
-            const to = isCampaignStage(detail.to) ? campaignStageLabels[detail.to] : String(detail.to ?? "")
+            const to = isCampaignStage(detail.to) ? campaignStageLabel(stageSet, detail.to) : String(detail.to ?? "")
             return `Moved to ${to}`
         }
         default: return null

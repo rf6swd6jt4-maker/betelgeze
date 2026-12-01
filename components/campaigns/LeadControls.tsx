@@ -5,7 +5,7 @@ import { useRouter } from "@/components/workspace/WorkspaceNavigation"
 import { Button, Selector } from "@/components/ui"
 import { StageLabel } from "@/components/ui/RelationshipStage"
 import { runWorkspaceMutation } from "@/lib/workspace-mutations"
-import { CAMPAIGN_STAGES, campaignStageLabels, campaignStageMarks, type CampaignStage } from "@/lib/campaigns/model"
+import { CAMPAIGN_STAGES, campaignSoldAction, campaignStageLabel, campaignStageMarks, type CampaignStage } from "@/lib/campaigns/model"
 import { campaignCommand } from "@/app/[workspaceSlug]/campaigns/actions"
 
 function useCommand(workspaceSlug: string) {
@@ -30,12 +30,12 @@ function useCommand(workspaceSlug: string) {
 }
 
 /** The lead's stage as an editable field. Only a payment or a booking can make Paid, not booked and Booked. */
-export function LeadStageField({ workspaceSlug, leadId, stage }: { workspaceSlug: string; leadId: string; stage: CampaignStage }) {
+export function LeadStageField({ workspaceSlug, leadId, stage, stageSet }: { workspaceSlug: string; leadId: string; stage: CampaignStage; stageSet?: string | null }) {
     const { run, pending, error } = useCommand(workspaceSlug)
     return <div className="min-w-0">
         <Selector ariaLabel="Stage" value={stage} disabled={pending} onChange={next => { if (next !== stage) void run("set_stage", { lead_id: leadId, stage: next }) }}
-            triggerContent={<StageLabel label={campaignStageLabels[stage]} tone={campaignStageMarks[stage]} />}
-            options={CAMPAIGN_STAGES.map(value => ({ value, label: campaignStageLabels[value] }))} allowBelow />
+            triggerContent={<StageLabel label={campaignStageLabel(stageSet, stage)} tone={campaignStageMarks[stage]} />}
+            options={CAMPAIGN_STAGES.map(value => ({ value, label: campaignStageLabel(stageSet, value) }))} allowBelow />
         {error ? <p role="alert" className="mt-1 text-xs text-red-300">{error}</p> : null}
     </div>
 }
@@ -60,13 +60,16 @@ export function BookingActions({ workspaceSlug, bookingId, status }: { workspace
     </div>
 }
 
-/** Mark sold: the lead becomes a client at the Sold stage (the client record itself comes with a later step). */
-export function MarkSoldButton({ workspaceSlug, leadId, stage }: { workspaceSlug: string; leadId: string; stage: CampaignStage }) {
+/**
+ * Mark sold: the lead becomes a client at the Sold stage (the client record itself comes with a later step). The words
+ * follow the campaign's stage names: Mark won, Mark as patient.
+ */
+export function MarkSoldButton({ workspaceSlug, leadId, stage, stageSet }: { workspaceSlug: string; leadId: string; stage: CampaignStage; stageSet?: string | null }) {
     const { run, pending, error } = useCommand(workspaceSlug)
     return <span className="flex items-center gap-2">
         {error ? <span role="alert" className="text-xs text-red-300">{error}</span> : null}
-        <Button size="sm" variant={stage === "showed" ? "primary" : "secondary"} disabled={pending || stage === "sold"} title={stage === "sold" ? "Already sold" : undefined}
-            onClick={() => void run("set_stage", { lead_id: leadId, stage: "sold" })}>{stage === "sold" ? "Sold" : "Mark sold"}</Button>
+        <Button size="sm" variant={stage === "showed" ? "primary" : "secondary"} disabled={pending || stage === "sold"} title={stage === "sold" ? `Already ${campaignStageLabel(stageSet, "sold").toLowerCase()}` : undefined}
+            onClick={() => void run("set_stage", { lead_id: leadId, stage: "sold" })}>{stage === "sold" ? campaignStageLabel(stageSet, "sold") : campaignSoldAction(stageSet)}</Button>
     </span>
 }
 

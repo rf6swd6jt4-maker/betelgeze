@@ -5,7 +5,8 @@ import Link from "@/components/workspace/WorkspaceLink"
 import { useRouter } from "@/components/workspace/WorkspaceNavigation"
 import { Button, CenteredDialog, Selector } from "@/components/ui"
 import { runWorkspaceMutation } from "@/lib/workspace-mutations"
-import { campaignOwnerChoices, setCampaignOwner } from "@/app/[workspaceSlug]/campaigns/actions"
+import { campaignOwnerChoices, setCampaignOwner, setCampaignStageSet } from "@/app/[workspaceSlug]/campaigns/actions"
+import { CAMPAIGN_STAGE_SETS, campaignStageSetNames, campaignStageSetSummary, isCampaignStageSet } from "@/lib/campaigns/model"
 
 /** Who a campaign can be for: the workspace itself, or one of its clients. `canText` is a number on an active registration made for that business. */
 export type CampaignOwnerChoices = { own: { name: string; canText: boolean }; clients: { id: string; name: string; person: string | null; canText: boolean }[] }
@@ -83,4 +84,27 @@ export function CampaignOwnerChange({ workspaceSlug, campaignId, clientId }: { w
             {error ? <p role="alert" className="mt-3 text-sm text-red-300">{error}</p> : null}
         </CenteredDialog> : null}
     </>
+}
+
+/** Campaign settings: the words its stages go by. Saved at once; the pipeline, leads and flows follow. */
+export function CampaignStageSetField({ workspaceSlug, campaignId, value }: { workspaceSlug: string; campaignId: string; value: string }) {
+    const router = useRouter()
+    const [sending, setSending] = useState(false)
+    const [refreshing, startRefresh] = useTransition()
+    const [error, setError] = useState<string | null>(null)
+    const pending = sending || refreshing
+    async function choose(next: string) {
+        if (next === value) return
+        setSending(true); setError(null)
+        try {
+            const result = await runWorkspaceMutation(() => setCampaignStageSet(workspaceSlug, campaignId, next))
+            if (!result.ok) setError(result.error)
+            else startRefresh(() => router.refresh())
+        } catch { setError("Could not save. Please retry.") } finally { setSending(false) }
+    }
+    return <div className="flex min-w-0 flex-col gap-1">
+        <Selector ariaLabel="Stage names" disabled={pending} value={isCampaignStageSet(value) ? value : "sales"} onChange={next => void choose(next)}
+            options={CAMPAIGN_STAGE_SETS.map(set => ({ value: set, label: campaignStageSetNames[set], description: campaignStageSetSummary(set) }))} />
+        {error ? <p role="alert" className="text-xs text-red-300">{error}</p> : null}
+    </div>
 }

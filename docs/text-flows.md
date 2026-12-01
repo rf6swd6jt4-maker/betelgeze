@@ -47,7 +47,7 @@ The editor matches the mockup, with the name edited in its title and the On/Off 
 - **Tools:** Preview, Send me a test, the "In this flow now" list with Take out, Duplicate and Delete.
 
 Fields:
-- `{first_name}`, `{business}`, `{setter_first_name}`, `{booking_link}`: always available.
+- `{first_name}`, `{business}`, `{setter_first_name}`, `{sender_name}`, `{booking_link}`: always available. `{sender_name}` is who the texts are from: the campaign's client, else the workspace (`docs/client-campaigns.md`).
 - `{appointment_time}`, `{hold_until}`, `{payment_link}`: hold flows.
 - `{appointment_time}`, `{meeting_details}`: booking flows.
 

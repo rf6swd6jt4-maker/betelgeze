@@ -11,7 +11,7 @@ import { PipelineBoard, type PipelineCard } from "@/components/campaigns/Pipelin
 import { CampaignStageLabel, TestLabel } from "@/components/campaigns/CampaignParts"
 import { CampaignLeadsPlaceholder } from "@/components/campaigns/CampaignLoading"
 import { LeadChatButton } from "@/components/campaigns/LeadChatButton"
-import { CAMPAIGN_STAGES, campaignStageLabels, type CampaignStage, type CampaignTagTone } from "@/lib/campaigns/model"
+import { CAMPAIGN_STAGES, campaignStageLabel, type CampaignStage, type CampaignTagTone } from "@/lib/campaigns/model"
 
 export const CAMPAIGN_TABS = ["pipeline", "leads", "sources", "flows", "settings"] as const
 export type CampaignTab = (typeof CAMPAIGN_TABS)[number]
@@ -39,7 +39,7 @@ export function campaignSectionHref(base: string, tab: CampaignTab, source: stri
  */
 export function CampaignSections({ workspaceSlug, base, header, actions, sourceActions, sources, leads, limit, sourcesTable, flows, settings }: {
     workspaceSlug: string; base: string
-    header: { name: string; status: string; notBooked: number; tags: { tag: string; tone: CampaignTagTone }[]; client?: { name: string; href: string } | null }
+    header: { name: string; status: string; notBooked: number; tags: { tag: string; tone: CampaignTagTone }[]; client?: { name: string; href: string } | null; /** The campaign's stage names. */ stageSet?: string | null }
     actions: ReactNode; sourceActions: ReactNode
     sources: SourceChip[]; leads: CampaignLeadView[] | null; limit: number | null
     sourcesTable: ReactNode; flows: ReactNode; settings: ReactNode
@@ -117,7 +117,7 @@ export function CampaignSections({ workspaceSlug, base, header, actions, sourceA
             {filterRail}
             {!sources.length ? <p className="mt-5 text-sm text-neutral-400">No sources yet. Add the landing page your ads send people to in Sources.</p>
                 : <PipelineBoard workspaceSlug={workspaceSlug} columns={CAMPAIGN_STAGES.filter(stage => stage !== "paid_not_booked" || anyPayment).map(stage => ({
-                    stage, label: campaignStageLabels[stage], cards: shown.filter(lead => lead.stage === stage),
+                    stage, label: campaignStageLabel(header.stageSet, stage), cards: shown.filter(lead => lead.stage === stage),
                 }))} />}
             {limited}
         </> : null}
@@ -139,7 +139,7 @@ export function CampaignSections({ workspaceSlug, base, header, actions, sourceA
                                 </span>
                             </TableCell>
                             <TableCell className="max-sm:hidden">{tag ?? <span className="text-neutral-600">No source</span>}</TableCell>
-                            <TableCell><CampaignStageLabel stage={lead.stage} className="text-[13px]!" /></TableCell>
+                            <TableCell><CampaignStageLabel stage={lead.stage} stageSet={header.stageSet} className="text-[13px]!" /></TableCell>
                             <TableCell className="max-md:hidden">{lead.appointment ?? <span className="text-neutral-600">–</span>}</TableCell>
                             <TableCell numeric className="max-sm:hidden">{lead.cameIn}</TableCell>
                             <TableCell className="w-px max-sm:hidden"><LeadChatButton workspaceSlug={workspaceSlug} leadId={lead.id} variant="ghost" /></TableCell>

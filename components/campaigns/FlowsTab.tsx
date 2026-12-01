@@ -21,8 +21,8 @@ export function FlowSources({ item, sources }: { item: Pick<FlowListItem, "flow"
  * The Text flows tab (docs/text-flows.md): the number the campaign texts from, the rules every flow follows, and the
  * campaign's flows compared down the columns.
  */
-export function FlowsTab({ workspaceSlug, campaignId, base, items, sources, numberField }: {
-    workspaceSlug: string; campaignId: string; base: string; items: FlowListItem[]; sources: Source[]; numberField: ReactNode
+export function FlowsTab({ workspaceSlug, campaignId, base, items, sources, numberField, stageSet }: {
+    workspaceSlug: string; campaignId: string; base: string; items: FlowListItem[]; sources: Source[]; numberField: ReactNode; stageSet?: string | null
 }) {
     return <div className="mt-5 flex flex-col gap-5">
         <section aria-label="Rules" className="flex flex-col gap-3 border-y border-card-border py-3 lg:flex-row lg:items-start lg:gap-8">
@@ -49,10 +49,10 @@ export function FlowsTab({ workspaceSlug, campaignId, base, items, sources, numb
                         <span className="flex min-w-0 flex-col">
                             <Link data-table-open href={`${base}/flows/${item.flow.id}`} prefetch={false} className="min-w-0 truncate text-sm hover:underline sm:text-[13px]">{item.flow.name}</Link>
                             {item.warnings ? <span className="text-xs font-normal text-amber-300">{item.warnings} thing{item.warnings > 1 ? "s" : ""} to fix</span>
-                                : <span className="truncate text-xs font-normal text-neutral-500 md:hidden">{triggerText(item.flow)}</span>}
+                                : <span className="truncate text-xs font-normal text-neutral-500 md:hidden">{triggerText(item.flow, stageSet)}</span>}
                         </span>
                     </TableCell>
-                    <TableCell className="max-md:hidden">{triggerText(item.flow)}</TableCell>
+                    <TableCell className="max-md:hidden">{triggerText(item.flow, stageSet)}</TableCell>
                     <TableCell className="max-lg:hidden"><FlowSources item={item} sources={sources} /></TableCell>
                     <TableCell numeric className="max-sm:hidden">{item.texts}</TableCell>
                     <TableCell numeric className="max-sm:hidden">{item.active}</TableCell>

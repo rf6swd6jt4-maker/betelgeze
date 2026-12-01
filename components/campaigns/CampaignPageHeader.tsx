@@ -9,12 +9,13 @@ const statusTone = { live: "green", paused: "yellow", draft: "grey" } as const
 const statusLabel = { live: "Live", paused: "Paused", draft: "Draft" } as const
 
 /**
- * The head of a campaign's page, shaped like a client's page header: its mark and name, one quiet line (status, its
- * sources' tags, how many leads are not booked), its action, and the section tabs. With `onSelect` the tabs switch in
+ * The head of a campaign's page, shaped like a client's page header: its mark and name, one quiet line (status, the
+ * client it is for when it is not the workspace's own, its sources' tags, how many leads are not booked), its action,
+ * and the section tabs. With `onSelect` the tabs switch in
  * place (their hrefs stay real addresses for opening in a new tab or sharing).
  */
-export function CampaignPageHeader({ name, status, tags, notBooked, tabs, active, actions, onSelect }: {
-    name: string; status: string; tags: { tag: string; tone: CampaignTagTone }[]; notBooked: number
+export function CampaignPageHeader({ name, status, client, tags, notBooked, tabs, active, actions, onSelect }: {
+    name: string; status: string; client?: { name: string; href: string } | null; tags: { tag: string; tone: CampaignTagTone }[]; notBooked: number
     tabs: { key: string; label: string; href: string; count?: number }[]; active: string; actions?: ReactNode
     onSelect?: (key: string, event: MouseEvent<HTMLAnchorElement>) => void
 }) {
@@ -28,6 +29,7 @@ export function CampaignPageHeader({ name, status, tags, notBooked, tabs, active
                     <h1 className="break-words text-xl font-semibold tracking-tight text-white sm:truncate">{name}</h1>
                     <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-neutral-400">
                         <Status label={statusLabel[key] ?? status} tone={statusTone[key] ?? "grey"} />
+                        {client ? <span className="min-w-0 truncate">For <Link href={client.href} prefetch={false} className="text-neutral-200 hover:underline">{client.name}</Link></span> : null}
                         <span className="tabular-nums sm:order-last">{notBooked} not booked</span>
                         {tags.length ? <span className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">{tags.map(tag => <RoundPill key={tag.tag} tone={tag.tone}>{tag.tag}</RoundPill>)}</span> : <span>No sources yet</span>}
                     </div>

@@ -3,7 +3,7 @@
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import { requireCampaigns } from "@/lib/campaigns/server"
-import { addSmsNumbers, connectSignalHouse, countTextingLeads, disconnectSignalHouse, labelSmsNumber, removeSmsNumber, sendTestText, setTextingNumber, syncSignalHouseAccount } from "@/lib/signalhouse/server"
+import { addSmsNumbers, connectSignalHouse, countTextingLeads, disconnectSignalHouse, labelSmsNumber, removeSmsNumber, sendTestText, setRegistrationOwner, setTextingNumber, syncSignalHouseAccount } from "@/lib/signalhouse/server"
 import { supabaseAdmin } from "@/lib/supabase/admin"
 
 type Result = { ok: true; [key: string]: unknown } | { ok: false; error: string }
@@ -71,4 +71,9 @@ export async function textingLeadsAction(slug: string, kind: "campaign" | "sourc
 
 export async function setTextingNumberAction(slug: string, kind: "campaign" | "source", id: string, numberId: string | null, moveConversations: boolean) {
     return guarded(slug, workspaceId => setTextingNumber({ workspaceId, target: { kind, id }, numberId, moveConversations }))
+}
+
+/** Which business a 10DLC registration was made for: the workspace itself (null) or one of its clients (docs/client-campaigns.md). */
+export async function setRegistrationOwnerAction(slug: string, registrationId: string, clientId: string | null) {
+    return guarded(slug, workspaceId => setRegistrationOwner(workspaceId, registrationId, clientId))
 }

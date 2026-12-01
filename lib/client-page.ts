@@ -4,19 +4,21 @@
 // @ts-expect-error Node's built-in TypeScript test runner requires the source extension.
 import { relationshipContextHref, type RelationshipContextDestination } from "./relationship-context.ts"
 
-export type ClientPageTabKey = "overview" | "work" | "onboarding" | "connections" | "files"
+export type ClientPageTabKey = "overview" | "work" | "onboarding" | "connections" | "campaigns" | "files"
 export type ClientPageTab = { key: ClientPageTabKey; label: string; href: string; /** A shorter name for a phone's tab strip. */ shortLabel?: string }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const SECTION_KEYS: readonly ClientPageTabKey[] = ["work", "onboarding", "connections", "files"]
+const SECTION_KEYS: readonly ClientPageTabKey[] = ["work", "onboarding", "connections", "campaigns", "files"]
 
 /**
  * The tabs a person may open for one client. For someone who can open the relationship page they are sections of
  * that one page (`?tab=`), so switching is in place: nothing new is mounted in the shell and each section reads once,
  * the first time it is opened. Someone who cannot open the relationship page keeps the standalone pages they may open.
+ * `campaigns` adds the Campaigns section (the campaigns run for this client, docs/client-campaigns.md) for a person
+ * who has Campaigns; it exists only as a section of the relationship page.
  */
-export function clientPageTabs(workspaceSlug: string, relationshipId: string, allowed: readonly RelationshipContextDestination[] = []): ClientPageTab[] {
+export function clientPageTabs(workspaceSlug: string, relationshipId: string, allowed: readonly RelationshipContextDestination[] = [], campaigns = false): ClientPageTab[] {
     const page = relationshipContextHref("relationships", workspaceSlug, relationshipId)
     const inPage = allowed.includes("relationships")
     const tabs: ClientPageTab[] = []
@@ -24,6 +26,7 @@ export function clientPageTabs(workspaceSlug: string, relationshipId: string, al
     if (allowed.includes("fulfilment")) tabs.push({ key: "work", label: "Work", href: inPage ? `${page}?tab=work` : relationshipContextHref("fulfilment", workspaceSlug, relationshipId) })
     if (allowed.includes("onboarding")) tabs.push({ key: "onboarding", label: "Onboarding", href: inPage ? `${page}?tab=onboarding` : relationshipContextHref("onboarding", workspaceSlug, relationshipId) })
     if (allowed.includes("client-connections")) tabs.push({ key: "connections", label: "Connections", href: inPage ? `${page}?tab=connections` : relationshipContextHref("client-connections", workspaceSlug, relationshipId) })
+    if (inPage && campaigns) tabs.push({ key: "campaigns", label: "Campaigns", href: `${page}?tab=campaigns` })
     if (inPage) tabs.push({ key: "files", label: "Files and notes", shortLabel: "Files", href: `${page}?tab=files` })
     return tabs
 }

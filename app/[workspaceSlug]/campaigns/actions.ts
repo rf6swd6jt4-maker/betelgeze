@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache"
 import { after } from "next/server"
 import { supabaseAdmin } from "@/lib/supabase/admin"
-import { ADMIN_ACTIONS, loadCampaign, loadCampaignSource, requireCampaigns, runCampaignAdmin, type CampaignAdminAction } from "@/lib/campaigns/server"
+import { ADMIN_ACTIONS, loadCampaign, loadCampaignClients, loadCampaignSource, requireCampaigns, runCampaignAdmin, type CampaignAdminAction } from "@/lib/campaigns/server"
+import { loadUsableSmsNumbers } from "@/lib/signalhouse/server"
 import { testLeadInput } from "@/lib/campaigns/test-lead"
 import { ensureLeadConversation } from "@/lib/campaigns/lead-texts"
 
@@ -22,11 +23,31 @@ export async function campaignCommand(workspaceSlug: string, action: CampaignAdm
     return result
 }
 
-/** A new campaign starts as a draft with no sources. */
-export async function createCampaign(workspaceSlug: string, name: string) {
+/** A new campaign starts as a draft with no sources. It is the workspace's own, or for one of its clients. */
+export async function createCampaign(workspaceSlug: string, name: string, clientId: string | null = null) {
     const trimmed = name.trim()
     if (!trimmed) return { ok: false as const, error: "Give the campaign a name." }
-    return campaignCommand(workspaceSlug, "create", { name: trimmed, allowed_origins: [], with_source: false })
+    return campaignCommand(workspaceSlug, "create", { name: trimmed, allowed_origins: [], with_source: false, client_relationship_id: clientId ?? "" })
+}
+
+/**
+ * Who a campaign can be for: the workspace itself and its current clients, each with whether it can text yet (a number
+ * on an active 10DLC registration made for that business). Read when the choice is opened, never with a page.
+ */
+export async function campaignOwnerChoices(workspaceSlug: string) {
+    const { workspace } = await requireCampaigns(workspaceSlug)
+    try {
+        const [clients, numbers] = await Promise.all([loadCampaignClients(workspace.id), loadUsableSmsNumbers(workspace.id)])
+        const ready = new Set(numbers.filter(number => number.canSend).map(number => number.owner ?? ""))
+        return { ok: true as const, own: { name: workspace.name, canText: ready.has("") }, clients: clients.map(client => ({ ...client, canText: ready.has(client.id) })) }
+    } catch {
+        return { ok: false as const, error: "Could not load clients. Please retry." }
+    }
+}
+
+/** Changes who a campaign is for. The database refuses once the campaign has leads, and clears numbers of the other business. */
+export async function setCampaignOwner(workspaceSlug: string, campaignId: string, clientId: string | null) {
+    return campaignCommand(workspaceSlug, "update_campaign", { campaign_id: campaignId, client_relationship_id: clientId ?? "" })
 }
 
 /** Go live or pause. A campaign goes live only once one of its sources is Live. */

@@ -1,10 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
+import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from "react"
 import { LoadingPulse } from "@/components/panel/PanelLoading"
 import { clientInitials } from "@/lib/client-rail"
 
-type RailCampaign = { id: string; name: string; status: string; notBooked: number }
+type RailCampaign = { id: string; name: string; status: string; notBooked: number; /** The client it is for; null or absent for the workspace's own. */ client?: string | null }
 type State = { status: "loading" } | { status: "ready"; campaigns: RailCampaign[] } | { status: "error" } | { status: "hidden" }
 
 const STALE_MS = 5 * 60_000
@@ -21,7 +21,8 @@ function plainClick(event: MouseEvent) {
 
 /**
  * The sidebar's Campaigns section (pilot): each campaign by name with how many of its leads are not booked, and +
- * for a new one. Read once after the shell is up, again when the window returns after five minutes or when a
+ * for a new one. The workspace's own campaigns come first; campaigns for clients follow under a small "For clients"
+ * label, each named by its client with the campaign after it, like a client's row. Read once after the shell is up, again when the window returns after five minutes or when a
  * campaign it does not list is opened. Nothing is read while the sidebar is not shown.
  */
 export function CampaignRail({ workspaceSlug, userId, activePath, online, onOpen }: {
@@ -85,15 +86,21 @@ export function CampaignRail({ workspaceSlug, userId, activePath, online, onOpen
         </p>
         {state.status === "loading" ? <div role="status" aria-label="Loading campaigns" className="flex min-h-12 items-center px-2 md:min-h-8"><LoadingPulse className="h-5 w-5 rounded-[5px]" /></div> : null}
         {state.status === "error" ? <p data-rail-wide role="alert" className="px-2 py-1 text-xs text-red-200">Could not load campaigns. <button type="button" className="underline underline-offset-2" onClick={() => void load()}>Retry</button></p> : null}
-        {state.status === "ready" ? state.campaigns.map(campaign => {
+        {state.status === "ready" ? [...state.campaigns.filter(campaign => !campaign.client), ...state.campaigns.filter(campaign => campaign.client)].map((campaign, index, ordered) => {
             const href = `${base}/${campaign.id}`
             const current = activePath === href || activePath.startsWith(`${href}/`)
-            return <a key={campaign.id} href={href} data-global-loading="false" data-rail-campaign title={campaign.name} aria-current={current ? "page" : undefined} aria-disabled={!online || undefined}
-                onClick={open(href)} className={`${rowClass} ${current ? currentRow : idleRow} ${online ? "" : "cursor-not-allowed opacity-40"}`}>
-                <span aria-hidden="true" className={`relative flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-[10px] font-semibold ${current ? "bg-neutral-100 text-neutral-950" : "bg-white/[0.08] text-neutral-300"}`}>{clientInitials(campaign.name)}</span>
-                <span data-rail-label className="min-w-0 flex-1 truncate">{campaign.name}</span>
-                {campaign.notBooked ? <span data-rail-label title={`${campaign.notBooked} not booked`} className="shrink-0 text-xs tabular-nums text-neutral-500">{campaign.notBooked}</span> : null}
-            </a>
+            const title = campaign.client ?? campaign.name
+            // The first campaign made for a client starts the "For clients" group (a hairline when the sidebar is folded).
+            const startsClients = Boolean(campaign.client) && !ordered[index - 1]?.client
+            return <Fragment key={campaign.id}>
+                {startsClients ? <p data-rail-section className="mt-2 flex min-h-7 items-center px-2 text-xs text-neutral-500"><span data-rail-label>For clients</span></p> : null}
+                <a href={href} data-global-loading="false" data-rail-campaign title={campaign.client ? `${campaign.client} · ${campaign.name}` : campaign.name} aria-current={current ? "page" : undefined} aria-disabled={!online || undefined}
+                    onClick={open(href)} className={`${rowClass} ${current ? currentRow : idleRow} ${online ? "" : "cursor-not-allowed opacity-40"}`}>
+                    <span aria-hidden="true" className={`relative flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-[10px] font-semibold ${current ? "bg-neutral-100 text-neutral-950" : "bg-white/[0.08] text-neutral-300"}`}>{clientInitials(title)}</span>
+                    <span data-rail-label className="flex min-w-0 flex-1 items-baseline gap-1.5"><span className="truncate">{title}</span>{campaign.client ? <span className="min-w-0 flex-1 truncate text-xs text-neutral-500">{campaign.name}</span> : null}</span>
+                    {campaign.notBooked ? <span data-rail-label title={`${campaign.notBooked} not booked`} className="shrink-0 text-xs tabular-nums text-neutral-500">{campaign.notBooked}</span> : null}
+                </a>
+            </Fragment>
         }) : null}
         {state.status === "ready" && !state.campaigns.length ? <p data-rail-wide className="px-2 py-1 text-xs text-neutral-500">No campaigns yet.</p> : null}
     </div>

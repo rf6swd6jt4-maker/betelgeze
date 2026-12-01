@@ -229,7 +229,7 @@ export async function loadNativeCommunications(input: {
             const facts = conversation.lead_id ? leadById.get(conversation.lead_id as string) : undefined
             if (!facts || !memberIds.includes(input.currentUserId)) return []
             const lead = facts.lead
-            return [{ id: conversation.id, kind: "lead" as const, lead, teamId: null, title: facts.name, subtitle: ["SMS", lead.tag, lead.stageLabel].filter(Boolean).join(" · "), avatarSrc: null, memberIds, archived: false, canWrite: lead.canText, pinnedMessageId: null, updatedAt: conversation.updated_at, messages: conversationMessages(conversation.id), messageWindowStart: conversationWindowStart(conversation.id) }]
+            return [{ id: conversation.id, kind: "lead" as const, lead, teamId: null, title: facts.name, subtitle: ["SMS", lead.client, lead.tag, lead.stageLabel].filter(Boolean).join(" · "), avatarSrc: null, memberIds, archived: false, canWrite: lead.canText, pinnedMessageId: null, updatedAt: conversation.updated_at, messages: conversationMessages(conversation.id), messageWindowStart: conversationWindowStart(conversation.id) }]
         }
         if (conversation.kind === "direct") {
             const memberIds = (participants.get(conversation.id) ?? []).filter((id) => id === conversation.direct_user_one || id === conversation.direct_user_two)

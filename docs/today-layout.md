@@ -47,7 +47,8 @@ because it lives in the shared primitives and tokens; the structure below is the
 - **Client page** (`lib/client-page.ts`, `ClientDetail` in `NativeRelationshipsPanel.tsx`; rebuilt on
   `client-overview`, 21 November 2026, from the second version of the mockup). One header on the client's page:
   initials, name, stage, business, the primary **Chat**, and the tabs **Overview**, **Work**, **Onboarding**,
-  **Connections**, **Files and notes**. The tabs are sections of the relationship page (`?tab=`), so the client is one
+  **Connections**, **Files and notes** (and **Campaigns** before Files and notes for someone who has Campaigns,
+  `docs/client-campaigns.md`). The tabs are sections of the relationship page (`?tab=`), so the client is one
   resident destination, switching is in place, and no frame is involved. A section the person may not open is never
   shown, whatever the address says. Someone who cannot open the relationship page keeps the standalone pages they may
   open (`work/<id>`, `onboarding/<id>`, Client Connections narrowed to the client), each under the same header.

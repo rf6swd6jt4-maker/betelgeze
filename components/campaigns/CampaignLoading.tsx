@@ -18,7 +18,7 @@ function HeaderLoading({ label, tabs = false, actions = 1 }: { label: string; ta
             </div>
             <div className="flex shrink-0 items-center gap-2">{Array.from({ length: actions }, (_, index) => <LoadingPulse key={index} className="h-11 w-24 sm:h-7" />)}</div>
         </div>
-        {tabs ? <PanelLoadingTabs count={4} active={0} /> : <div className="border-b border-card-border" />}
+        {tabs ? <PanelLoadingTabs count={5} active={0} /> : <div className="border-b border-card-border" />}
     </header>
 }
 
@@ -73,7 +73,8 @@ export function NewCampaignLoading() {
     return <main data-workspace-loading-root aria-label="Opening new campaign" aria-busy="true" className={frame}>
         <div className="mx-auto max-w-7xl">
             <PanelTabHeader title="New campaign" description="A campaign starts as a draft. Add its sources next: the landing pages your ads send people to." />
-            <div aria-hidden="true" className="mt-5 flex max-w-xl items-center gap-3"><LoadingPulse className="h-9 flex-1" /><LoadingPulse className="h-9 w-36" /></div>
+            {/* The name field, then the For choice and its note, then the buttons. */}
+            <div aria-hidden="true" className="mt-6 flex max-w-xl flex-col"><LoadingPulse className="h-4 w-12" /><LoadingPulse className="mt-1.5 h-11 w-full sm:h-8" /><LoadingPulse className="mt-7 h-4 w-8" /><LoadingPulse className="mt-1.5 h-10 w-full max-w-sm" /><LoadingPulse className="mt-2 h-4 w-72 max-w-full" /><div className="mt-5 flex gap-2"><LoadingPulse className="h-11 w-36 sm:h-8" /><LoadingPulse className="h-11 w-20 sm:h-8" /></div></div>
         </div>
     </main>
 }

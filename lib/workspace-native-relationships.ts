@@ -2,6 +2,7 @@ import "server-only"
 
 import { readRelationshipServices, summarizeRelationshipServices, relationshipBackgroundDraft } from "@/lib/relationship-services-server"
 import { workspacePerformanceEnabled } from "@/lib/workspace-native"
+import { campaignsPilotEnabled } from "@/lib/campaigns/pilot"
 import { notFound } from "next/navigation"
 import { loadRelationshipContext } from "@/components/workspace/ClientContextPanel"
 import { profileAvatarUrl } from "@/lib/profile-avatar"
@@ -33,6 +34,8 @@ export async function loadNativeRelationships(workspaceSlug: string, relationshi
             legacy: relationship.source_metadata.service_instances !== true,
             record: { id: relationship.id, name: relationship.primary_person_name, businessName: relationship.business_name, phase: relationship.lifecycle_phase, updatedAt: relationship.updated_at, isTest: relationship.source_metadata.is_test === true },
             canArchive: admin,
+            // The Campaigns tab of a client's page: owners and admins who have Campaigns, like the Campaigns panel itself.
+            canCampaigns: admin && campaignsPilotEnabled(user.id),
             setup: relationship.lifecycle_phase === "retention" && ["creator_dm", "messaging_confirmation"].includes(String(relationship.source_metadata.portal_handoff)) ? {
                 manualHandoff: relationship.source_metadata.portal_handoff === "creator_dm", pending: relationship.source_metadata.external_messaging_pending === true,
                 canRequest: role === "owner" || role === "admin" || relationship.seller_user_id === user.id, provider: relationship.communication_primary_provider,

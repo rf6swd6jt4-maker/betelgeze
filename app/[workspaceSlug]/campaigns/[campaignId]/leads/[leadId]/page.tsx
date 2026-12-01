@@ -47,7 +47,7 @@ export default async function CampaignLeadPage({ params }: { params: Promise<{ w
         <WorkspaceTopBar userId={user.id} workspace={workspace} currentProduct="client-work" />
         <div className="@container mx-auto max-w-6xl pt-5">
             {/* The stage is shown once, as the selector, sized to its label. Phone: the selector and Mark sold take their own row. */}
-            <header data-workspace-record-title={name} className="flex flex-col gap-3 border-b border-card-border pb-4 sm:flex-row sm:items-center">
+            <header data-workspace-record-title={name} data-workspace-record-parent={loaded.campaign.name} className="flex flex-col gap-3 border-b border-card-border pb-4 sm:flex-row sm:items-center">
                 <div className="flex min-w-0 flex-1 items-start gap-3 sm:items-center">
                     <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/[0.08] text-[13px] font-semibold text-neutral-200">{clientInitials(name)}</span>
                     <div className="min-w-0 flex-1">

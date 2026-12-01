@@ -46,6 +46,8 @@ export type WorkspaceTabFrameMessage = {
     historyDelta?: -1 | 1
     unreadCount?: number
     title?: string
+    /** "record-title": the record the page sits under, when its address holds only that record's id. */
+    parentTitle?: string
     detailPreview?: WorkspaceDetailPreview
     mutationId?: string
     mutationFailed?: boolean
@@ -181,11 +183,19 @@ export function workspaceTabTitleForUrl(value: string, workspaceSlug: string) {
     if (suffix.startsWith("leadgen/company/")) return "Saved Lead"
     if (suffix === "leadgen/polls") return "Polls"
     if (suffix === "admin") return "Admin"
+    if (suffix === "admin/activity") return "Activity"
+    if (suffix.startsWith("admin/activity/")) return "Activity event"
+    if (suffix === "admin/okrs") return "OKRs"
+    if (suffix.startsWith("admin/okrs/")) return "OKR"
+    if (suffix === "admin/maintenance") return "Maintenance"
     if (suffix === "settings") return "Settings"
+    if (suffix === "settings/signalhouse") return "SignalHouse"
+    if (suffix.startsWith("settings/signalhouse/numbers/")) return "Number"
     if (suffix === "campaigns") return "Campaigns"
     if (suffix === "campaigns/new") return "New campaign"
     if (/^campaigns\/[^/]+\/sources\//.test(suffix)) return "Source"
     if (/^campaigns\/[^/]+\/leads\//.test(suffix)) return "Lead"
+    if (/^campaigns\/[^/]+\/flows\//.test(suffix)) return "Text flow"
     if (suffix.startsWith("campaigns/")) return "Campaign"
     if (suffix === "staff") return "Staff"
     if (suffix.startsWith("staff/")) return "Staff member"
@@ -300,18 +310,19 @@ export function normalizeWorkspaceTabCustomTitle(value: string, maxLength = 60) 
     return normalized || null
 }
 
-export type WorkspaceTabRecordTitle = { url: string; title: string }
+/** `parent` names the record the page sits under when its address holds only an id (lib/workspace-breadcrumb.ts). */
+export type WorkspaceTabRecordTitle = { url: string; title: string; parent?: string }
 
 export function workspaceTabRecordTitleForUrl(value: string, workspaceSlug: string, name: string) {
     const title = name.trim().replace(/\s+/g, " ").slice(0, 160)
     if (!title) return ""
     if (workspaceTabIsCommunications(value, workspaceSlug, "http://localhost")) return `Chat · ${title}`
-    // A campaign, its sources and its leads name themselves in the top bar, without becoming record-detail routes
-    // (which would change how the shell opens their links).
+    // A campaign, its sources, leads and text flows, an SOP and a SignalHouse number name themselves in the top bar,
+    // without becoming record-detail routes (which would change how the shell opens their links).
     const path = new URL(value, "http://localhost").pathname
-    const campaignRecord = path.toLowerCase().startsWith(`/${workspaceSlug.toLowerCase()}/campaigns/`)
-        && /^\/campaigns\/[0-9a-f-]{36}(\/(sources|leads)\/[0-9a-f-]{36})?\/?$/i.test(path.slice(workspaceSlug.length + 1))
-    if (!campaignRecord && !workspaceRouteIsRecordDetail(value, workspaceSlug, "http://localhost")) return ""
+    const titledRecord = path.toLowerCase().startsWith(`/${workspaceSlug.toLowerCase()}/`)
+        && /^\/(campaigns\/[0-9a-f-]{36}(\/(sources|leads|flows)\/[0-9a-f-]{36})?|sops\/[0-9a-f-]{36}|settings\/signalhouse\/numbers\/[0-9a-f-]{36})\/?$/i.test(path.slice(workspaceSlug.length + 1))
+    if (!titledRecord && !workspaceRouteIsRecordDetail(value, workspaceSlug, "http://localhost")) return ""
     const category = workspaceTabTitleForUrl(value, workspaceSlug)
     const context = category === "Onboarding Detail" ? "Onboarding"
         : category === "Fulfilment Detail" ? "Fulfilment"
@@ -327,6 +338,11 @@ function workspaceTabTitleIdentity(value: string) {
         ? url.searchParams.get("nativeConversation") || url.searchParams.get("dm") || ""
         : url.searchParams.get("conversation") || ""
     return JSON.stringify([url.pathname, team ? "team" : "clients", conversation])
+}
+
+/** The record a tab's page sits under, as the page named it, while the page it named is still the one shown. */
+export function workspaceTabRecordParent(tab: { url: string; recordTitle?: WorkspaceTabRecordTitle }) {
+    return tab.recordTitle?.parent && workspaceTabTitleIdentity(tab.recordTitle.url) === workspaceTabTitleIdentity(tab.url) ? tab.recordTitle.parent : null
 }
 
 export function workspaceTabDisplayTitle(tab: { title: string; customTitle?: string; url: string; recordTitle?: WorkspaceTabRecordTitle }) {

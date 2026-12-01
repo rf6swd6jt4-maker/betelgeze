@@ -6,6 +6,16 @@ Established 17 September 2026. This is the protected behavioral contract for sta
 
 Read this document before changing anything that can affect message reading, unread counts, read receipts, foreground/active-chat detection, notification recipients, push subscriptions, delivery/retry/suppression, notification display/click handling, or their database functions and schedulers. **Do not edit this document or change those behaviors without the user's explicit permission for that scope.** An unrelated UI, performance, shell, authentication or cleanup task does not authorize changing these rules. Trace indirect effects before editing shared dependencies. Record the authorized scope, evidence, rollout and rollback here with any authorized change. Do not use a historical repair document to supersede this contract.
 
+### Inbound lead texts find their lead within one business (1 December 2026)
+
+Campaigns can now belong to a client ([Client on a campaign](docs/client-campaigns.md)), so one phone can be a lead of several businesses in a workspace. Asked "an incoming lead text must find its lead by the business that owns the number it was sent to, and never fall back to another business's lead. That lookup sits in code protected by app-alerts.md; who is alerted, unread counts and push wording would stay exactly as they are. Do you allow that one change?", the user answered **"Allow it"**.
+
+- **What changed.** One lookup in `recordInboundLeadText` (`lib/campaigns/lead-texts.ts`). The number a text was sent to belongs to the business its 10DLC registration was made for (the workspace itself, or a client). The lead is that business's lead with the sender's phone. The earlier fallback, "else the most recent lead with that phone in the workspace", is removed, and a text to a number Betelgeze does not know matches nobody. Such a text stays in `signalhouse_webhook_events`, unshown, as texts from unknown senders already do.
+- **Unchanged.** A lead conversation's participants and so its alert recipients; the push pipeline, copy and link; reading, unread counts and receipts; every rule for client, Team and direct chats. For a workspace whose campaigns are all its own, every text reaches the same conversation as before.
+- **Evidence.** `scripts/validate-client-campaigns-sql.mjs` (full-schema replay, in CI) and `tests/client-campaigns.test.ts`. **Not verified:** a real inbound text on a client's number, which needs a client with an approved registration.
+- **Not authorized by this entry:** alerting a client's own staff, the client's name in push copy, conversations for unknown senders, per-setter alert routing, or any other change to reading or alerts.
+- **Rollback.** Revert the application; the earlier lookup returns and is correct while every lead is the workspace's own.
+
 ### Lead texts in Comms → Leads (22 November 2026)
 
 The user asked to "add 'leads' to Comms, add a chat button for each lead". Asked how lead texts should be read, counted and alerted, they answered **"Just make it follow the same rules as the rest of Comms right now and make it a third tab in Comms."** This authorizes a new native conversation kind, `lead`, that follows the existing rules unchanged. Design and validation: [Leads in Comms](docs/comms-leads.md).

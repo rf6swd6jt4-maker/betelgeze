@@ -12,7 +12,7 @@ import { CAMPAIGN_LEAD_LIMIT, loadCampaign, loadCampaignLeads, loadNotBookedCoun
 import { formatRelativeTime } from "@/lib/ui/relative-time"
 import { TextingNumberField } from "@/components/campaigns/TextingNumberField"
 import { loadUsableSmsNumbers } from "@/lib/signalhouse/server"
-import { smsNumberName } from "@/lib/signalhouse/model"
+import { sameSmsOwner, smsNumberName } from "@/lib/signalhouse/model"
 import { FlowsTab } from "@/components/campaigns/FlowsTab"
 import { loadCampaignFlowList, loadSetters } from "@/lib/campaigns/flows-server"
 
@@ -85,7 +85,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
                         <p className="pt-2 text-sm text-neutral-500">Texts from</p>
                         <div className="min-w-0">
                             <TextingNumberField workspaceSlug={workspace.slug} kind="campaign" targetId={campaign.id} value={campaign.sms_number_id ?? null} label="Number this campaign texts from"
-                                options={numbers.map(number => ({ id: number.id, name: smsNumberName(number), canSend: number.canSend }))} />
+                                options={numbers.filter(number => sameSmsOwner(number.owner, campaign.client_relationship_id)).map(number => ({ id: number.id, name: smsNumberName(number), canSend: number.canSend }))} />
                             <p className="mt-1.5 text-xs leading-5 text-neutral-500">{sources.some(source => source.sms_number_id) ? `${sources.filter(source => source.sms_number_id).map(source => source.name).join(", ")} use${sources.filter(source => source.sms_number_id).length > 1 ? "" : "s"} its own number. ` : ""}A lead keeps the number that first texted them. <Link href={`/${workspace.slug}/settings/signalhouse`} className="text-neutral-300 hover:underline">Numbers</Link></p>
                         </div>
                     </div>} />} />

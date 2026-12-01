@@ -95,7 +95,7 @@ Funnels must not wait on Betelgeze to move the visitor on: send, then continue t
    - finds the campaign by key; archived campaigns are refused;
    - returns the earlier result for a repeated `submission_id`;
    - refuses a ninth submission from the same address for this campaign within 10 minutes, and a fourth for the same phone within 10 minutes;
-   - creates or updates **one lead per phone number per workspace**. A person who fills in two funnels stays one lead. Their first campaign and first attribution are kept; their latest answers, consent and contact details replace the earlier ones; the submission count goes up;
+   - creates or updates **one lead per phone number per business** (the workspace itself, or the client the campaign is for; see [Client on a campaign](client-campaigns.md)). A person who fills in two of one business's funnels stays one lead. Their first campaign and first attribution are kept; their latest answers, consent and contact details replace the earlier ones; the submission count goes up;
    - keeps every submission as its own receipt, including the consent text and its hash, the answers and the attribution;
    - adds a `submitted` event to the lead's timeline, which later drives the text sequences and the lead page.
 3. A new lead starts at the `new` stage. Repeat submissions never move a lead backwards.
@@ -133,7 +133,7 @@ All tables are service-only: row level security is on and no browser role has an
 | `campaigns` | Name and status (`draft`, `live`, `paused`, `archived`). Its old intake key and origins are kept but no longer used. |
 | `campaign_sources` | One landing page: name, tag, page address, allowed origins, status (`testing`, `live`, `off`), intake key, booking and payment settings. |
 | `campaign_bookings` | Held and booked times, and their Stripe payments (docs/campaign-booking.md). |
-| `campaign_leads` | One row per phone per workspace: contact details, stage, first and latest campaign and source, Test flag, first attribution, latest answers and consent, SMS consent state, submission count. |
+| `campaign_leads` | One row per phone per business in the workspace: contact details, stage, first and latest campaign and source, Test flag, first attribution, latest answers and consent, SMS consent state, submission count. |
 | `campaign_lead_submissions` | One immutable receipt per accepted submission. |
 | `campaign_lead_events` | The lead timeline. |
 

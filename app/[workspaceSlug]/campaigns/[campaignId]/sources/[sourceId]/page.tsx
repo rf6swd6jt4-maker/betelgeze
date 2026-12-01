@@ -3,7 +3,7 @@ import { notFound } from "next/navigation"
 import { DetailPageHeader, SectionHeading } from "@/components/detail"
 import { TextingNumberField } from "@/components/campaigns/TextingNumberField"
 import { loadUsableSmsNumbers } from "@/lib/signalhouse/server"
-import { smsNumberName } from "@/lib/signalhouse/model"
+import { sameSmsOwner, smsNumberName } from "@/lib/signalhouse/model"
 import { WorkspaceTopBar } from "@/components/workspace/WorkspaceTopBar"
 import { SourceSettings } from "@/components/campaigns/SourceSettings"
 import { SourceStatusBar } from "@/components/campaigns/SourceStatusBar"
@@ -42,7 +42,7 @@ export default async function CampaignSourcePage({ params }: { params: Promise<{
                     <div className="min-w-0 max-w-xl">
                         <TextingNumberField workspaceSlug={workspace.slug} kind="source" targetId={source.id} value={source.sms_number_id} label="Number this source texts from"
                             inheritLabel={`Campaign's number · ${smsNumberName(numbers.find(number => number.id === loaded.campaign.sms_number_id))}`}
-                            options={numbers.map(number => ({ id: number.id, name: smsNumberName(number), canSend: number.canSend }))} />
+                            options={numbers.filter(number => sameSmsOwner(number.owner, loaded.campaign.client_relationship_id)).map(number => ({ id: number.id, name: smsNumberName(number), canSend: number.canSend }))} />
                         <p className="mt-1.5 text-xs leading-5 text-neutral-500">{source.sms_number_id ? "Its own number, instead of the campaign's." : "Uses the campaign's number. Pick another to give this source its own, for example a local area code."} Replies come back to the same conversation.</p>
                     </div>
                 </div>

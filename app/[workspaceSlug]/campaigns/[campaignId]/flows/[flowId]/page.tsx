@@ -19,7 +19,7 @@ export default async function CampaignFlowPage({ params }: { params: Promise<{ w
         <div className="mx-auto max-w-6xl pt-5">
             <FlowEditor key={editor.flow.id} workspaceSlug={workspace.slug} campaignId={loaded.campaign.id} base={base} initial={editor.flow}
                 sources={editor.sources} setters={editor.setters} previews={editor.previews} inFlow={editor.inFlow} numberName={editor.numberName}
-                campaignName={loaded.campaign.name} updated={formatRelativeTime(editor.updatedAt)} />
+                campaignName={loaded.campaign.name} updated={formatRelativeTime(editor.updatedAt)} stageSet={loaded.campaign.stage_set} />
         </div>
     </main>
 }

@@ -34,7 +34,7 @@ export default async function CampaignLeadPage({ params }: { params: Promise<{ w
     const zone = source?.time_zone ?? "America/Chicago"
     const latestDone = bookings.find(booking => booking.status === "showed" || booking.status === "no_show")
     const paid = bookings.filter(booking => booking.paid_at)
-    const activity = events.map(event => ({ event, text: eventText(event, zone, id => sourceById.get(id)?.name ?? null) })).filter((entry): entry is typeof entry & { text: string } => Boolean(entry.text))
+    const activity = events.map(event => ({ event, text: eventText(event, zone, id => sourceById.get(id)?.name ?? null, loaded.campaign.stage_set) })).filter((entry): entry is typeof entry & { text: string } => Boolean(entry.text))
     const name = leadName(lead)
     const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "app.betelgeze.com"
     const appOrigin = `${host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https"}://${host}`
@@ -60,8 +60,8 @@ export default async function CampaignLeadPage({ params }: { params: Promise<{ w
                     </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                    <div className="min-w-0 flex-1 sm:flex-none"><LeadStageField workspaceSlug={workspace.slug} leadId={lead.id} stage={lead.stage} /></div>
-                    <MarkSoldButton workspaceSlug={workspace.slug} leadId={lead.id} stage={lead.stage} />
+                    <div className="min-w-0 flex-1 sm:flex-none"><LeadStageField workspaceSlug={workspace.slug} leadId={lead.id} stage={lead.stage} stageSet={loaded.campaign.stage_set} /></div>
+                    <MarkSoldButton workspaceSlug={workspace.slug} leadId={lead.id} stage={lead.stage} stageSet={loaded.campaign.stage_set} />
                     <LeadChatButton workspaceSlug={workspace.slug} leadId={lead.id} />
                 </div>
             </header>

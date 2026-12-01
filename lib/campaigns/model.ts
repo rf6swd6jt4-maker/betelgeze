@@ -14,6 +14,39 @@ export const campaignStageLabels: Record<CampaignStage, string> = {
     lost: "Lost",
 }
 
+/**
+ * Stage names per campaign (docs/client-campaigns.md). The stages themselves, and what moves a lead between them, are
+ * the same for every campaign; a set only changes the words, for work where "Showed" and "Sold" read wrongly.
+ */
+export const CAMPAIGN_STAGE_SETS = ["sales", "home", "clinic"] as const
+export type CampaignStageSet = (typeof CAMPAIGN_STAGE_SETS)[number]
+export const campaignStageSetNames: Record<CampaignStageSet, string> = { sales: "Sales calls", home: "Home services", clinic: "Appointments" }
+const stageSetWords: Record<CampaignStageSet, Partial<Record<CampaignStage, string>>> = {
+    sales: {},
+    home: { not_booked: "New", booked: "Estimate booked", showed: "Estimate done", sold: "Won" },
+    clinic: { not_booked: "New", booked: "Appointment booked", showed: "Came in", sold: "Patient" },
+}
+/** What the button that closes a lead says in each set. */
+const stageSetSoldAction: Record<CampaignStageSet, string> = { sales: "Mark sold", home: "Mark won", clinic: "Mark as patient" }
+
+export function isCampaignStageSet(value: unknown): value is CampaignStageSet {
+    return typeof value === "string" && (CAMPAIGN_STAGE_SETS as readonly string[]).includes(value)
+}
+
+/** A stage's name in a campaign's set; an unknown or missing set reads as Sales calls. */
+export function campaignStageLabel(stageSet: string | null | undefined, stage: CampaignStage) {
+    return stageSetWords[isCampaignStageSet(stageSet) ? stageSet : "sales"][stage] ?? campaignStageLabels[stage]
+}
+
+export function campaignSoldAction(stageSet: string | null | undefined) {
+    return stageSetSoldAction[isCampaignStageSet(stageSet) ? stageSet : "sales"]
+}
+
+/** One line of a set's stages, for choosing between sets. */
+export function campaignStageSetSummary(stageSet: CampaignStageSet) {
+    return (["not_booked", "booked", "showed", "sold"] as const).map(stage => campaignStageLabel(stageSet, stage)).join(", ")
+}
+
 /** The stage diamond's colour. Like relationship stages, red is never a stage. */
 export const campaignStageMarks: Record<CampaignStage, PillTone> = {
     not_booked: "sky",

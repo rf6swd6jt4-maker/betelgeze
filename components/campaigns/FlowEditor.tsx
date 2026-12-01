@@ -14,7 +14,7 @@ import {
     RESERVED_WORDS, actionText, defaultStep, fillFlowText, flowFields, flowHasAppointment, flowWarnings, minuteText, smsSegments, triggerText, waitText,
     type FlowField, type FlowReply, type FlowSettings, type FlowSourceFacts, type FlowStep, type FlowTrigger, type FlowWindowDays,
 } from "@/lib/campaigns/flows"
-import { CAMPAIGN_STAGES, campaignStageLabels, type CampaignStage, type CampaignTagTone } from "@/lib/campaigns/model"
+import { CAMPAIGN_STAGES, campaignStageLabel, type CampaignStage, type CampaignTagTone } from "@/lib/campaigns/model"
 
 type Source = FlowSourceFacts & { name: string; tone: string }
 type Preview = { id: string; name: string; company: string | null; sourceId: string | null; fields: Partial<Record<FlowField, string | null>> }
@@ -68,8 +68,8 @@ function MessageText({ body, fields }: { body: string; fields: string[] }) {
 }
 
 /** The conversation a lead would get: every text filled in, with waits, conditions and actions between them. */
-function Conversation({ flow, fill, imageSrc, setterName, selected, onPick }: {
-    flow: FlowSettings; fill: (text: string) => string; imageSrc: (path: string) => string; setterName: (id: string) => string | null; selected: number; onPick?: (index: number) => void
+function Conversation({ flow, fill, imageSrc, setterName, stageSet, selected, onPick }: {
+    flow: FlowSettings; fill: (text: string) => string; imageSrc: (path: string) => string; setterName: (id: string) => string | null; stageSet?: string | null; selected: number; onPick?: (index: number) => void
 }) {
     const marker = (key: string, text: string) => <span key={key} className="self-center rounded-full bg-white/[0.045] px-2.5 py-1 text-center text-[11px] text-neutral-500">{text}</span>
     return <>
@@ -77,7 +77,7 @@ function Conversation({ flow, fill, imageSrc, setterName, selected, onPick }: {
         {flow.steps.map((step, index) => {
             if (step.kind === "wait") return marker(step.id, step.mode === "for" ? `${waitText(step)} later` : waitText(step).replace(/^until /, "").replace(/^./, char => char.toUpperCase()))
             if (step.kind === "if") return marker(step.id, `Only if ${FLOW_CONDITIONS[step.condition].toLowerCase()}`)
-            if (step.kind === "act") return marker(step.id, actionText(step, setterName))
+            if (step.kind === "act") return marker(step.id, actionText(step, setterName, stageSet))
             // A phone shows a link's start; the lead's long reference is shortened in the preview only.
             const filled = fill(step.body).replace(/\?ref=([a-f0-9]{6})[a-f0-9]+/g, "?ref=$1…")
             return <button key={step.id} type="button" data-icon-button onClick={onPick ? () => onPick(index) : undefined} className="block w-full cursor-pointer text-left disabled:cursor-default" disabled={!onPick} aria-label={`Text, step ${index + 1}`}>
@@ -92,9 +92,11 @@ function Conversation({ flow, fill, imageSrc, setterName, selected, onPick }: {
  * A text flow's editor (docs/text-flows.md), as in the Campaigns mockup. Every change saves as it is made: typing after a
  * short pause, choices at once, one save at a time. Leads already in the flow get the new version from their next step.
  */
-export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, setters, previews, inFlow, numberName, campaignName, updated }: {
+export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, setters, previews, inFlow, numberName, campaignName, updated, stageSet }: {
     workspaceSlug: string; campaignId: string; base: string; initial: FlowSettings; sources: Source[]; setters: { id: string; name: string }[]
     previews: Preview[]; inFlow: InFlow[]; numberName: string | null; campaignName: string; updated: string
+    /** The campaign's stage names, so a flow names stages the way its pipeline does. */
+    stageSet?: string | null
 }) {
     const router = useRouter()
     const [flow, setFlow] = useState(initial)
@@ -259,7 +261,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
             <div className="w-72 max-w-full"><Selector appearance="input" ariaLabel="Action" value={step.action} options={options(FLOW_ACTIONS)}
                 onChange={action => setStep(index, { action: action as typeof step.action, value: action === "stage" ? "lost" : action === "assign" ? setters[0]?.id ?? null : null })} /></div>
             {step.action === "stage" ? <div className="w-48"><Selector appearance="input" ariaLabel="Stage" value={step.value ?? "lost"} onChange={value => setStep(index, { value })}
-                options={CAMPAIGN_STAGES.filter(stage => stage !== "paid_not_booked" && stage !== "booked").map(stage => ({ value: stage, label: campaignStageLabels[stage] }))} /></div> : null}
+                options={CAMPAIGN_STAGES.filter(stage => stage !== "paid_not_booked" && stage !== "booked").map(stage => ({ value: stage, label: campaignStageLabel(stageSet, stage) }))} /></div> : null}
             {step.action === "assign" ? <div className="w-48"><Selector appearance="input" ariaLabel="Setter" value={step.value ?? ""} placeholder="Choose a setter" onChange={value => setStep(index, { value })}
                 options={setters.map(setter => ({ value: setter.id, label: setter.name }))} /></div> : null}
         </div>
@@ -308,7 +310,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                 </> : <span className="flex min-h-7 items-center text-sm text-neutral-400">
                     <span className="min-w-0">{step.kind === "wait" ? <>Wait <b className="font-medium text-neutral-100">{waitText(step)}</b></>
                         : step.kind === "if" ? <>Only continue if <b className="font-medium text-neutral-100">{FLOW_CONDITIONS[step.condition].replace(/^They /, "they ").replace(/^Their /, "their ")}</b></>
-                            : <b className="font-medium text-neutral-100">{actionText(step, setterName)}</b>}</span>
+                            : <b className="font-medium text-neutral-100">{actionText(step, setterName, stageSet)}</b>}</span>
                 </span>}
                 {problems && !on ? <span className="mt-1 block text-xs leading-5 text-amber-300">{problems.join(" ")}</span> : null}
             </button>
@@ -316,7 +318,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
         </div>
     }
 
-    const summary = `Starts when ${triggerText(flow).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}. ${flow.steps.filter(step => step.kind === "text").length} text${flow.steps.filter(step => step.kind === "text").length === 1 ? "" : "s"}${stops.length ? `. Stops if they ${stops.join(", ")}` : ""}.`
+    const summary = `Starts when ${triggerText(flow, stageSet).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}. ${flow.steps.filter(step => step.kind === "text").length} text${flow.steps.filter(step => step.kind === "text").length === 1 ? "" : "s"}${stops.length ? `. Stops if they ${stops.join(", ")}` : ""}.`
     const fillPicker = (width: string) => pool.length ? <span className="flex items-center gap-2"><span className="shrink-0 text-xs text-neutral-500">Fill in as</span>
         <div className={width}><Selector appearance="input" ariaLabel="Fill in as" value={preview?.id ?? ""} onChange={setPreviewId} options={pool.map(item => ({ value: item.id, label: item.name }))} /></div></span> : null
 
@@ -365,7 +367,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="w-72 max-w-full"><Selector appearance="input" ariaLabel="Starts when" value={flow.trigger} options={options(FLOW_TRIGGERS)} onChange={trigger => update({ trigger: trigger as FlowTrigger, triggerStage: trigger === "stage" ? flow.triggerStage ?? "not_booked" : null })} /></div>
                     {flow.trigger === "stage" ? <div className="w-48"><Selector appearance="input" ariaLabel="Stage" value={flow.triggerStage ?? "not_booked"} onChange={stage => update({ triggerStage: stage as CampaignStage })}
-                        options={CAMPAIGN_STAGES.map(stage => ({ value: stage, label: campaignStageLabels[stage] }))} /></div> : null}
+                        options={CAMPAIGN_STAGES.map(stage => ({ value: stage, label: campaignStageLabel(stageSet, stage) }))} /></div> : null}
                 </div>
                 <div role="group" aria-label="Sources" className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-neutral-500">For</span>
@@ -388,7 +390,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
                     Steps <span className="ml-2 font-normal text-neutral-600 max-sm:hidden">Click a step to edit it. Use + to add one.</span>
                 </SectionHeading>
                 <div className="flex max-w-3xl flex-col">
-                    {flowRow("start", <p className="flex min-h-7 items-center px-3 text-sm text-neutral-400"><span>Starts when <b className="font-medium text-neutral-100">{triggerText(flow).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}</b></span></p>)}
+                    {flowRow("start", <p className="flex min-h-7 items-center px-3 text-sm text-neutral-400"><span>Starts when <b className="font-medium text-neutral-100">{triggerText(flow, stageSet).replace(/^They /, "they ").replace(/^A lead/, "a lead").replace(" · ", " ")}</b></span></p>)}
                     {insertRow(0)}
                     {flow.steps.map((step, index) => <div key={step.id}>
                         {flowRow(step.kind, stepCard(step, index), true, selected === index)}
@@ -473,7 +475,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
             <div className="flex min-h-[20rem] flex-col overflow-hidden rounded-[1.75rem] border border-card-border">
                 <p className="border-b border-card-border px-4 py-2.5 text-center text-xs text-neutral-500">{numberName ? `From ${numberName}` : "From the campaign's number"}</p>
                 <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-                    <Conversation flow={flow} fill={fill} imageSrc={imageSrc} setterName={setterName} selected={selected} onPick={open} />
+                    <Conversation flow={flow} fill={fill} imageSrc={imageSrc} setterName={setterName} stageSet={stageSet} selected={selected} onPick={open} />
                 </div>
             </div>
             <p className="text-xs leading-5 text-neutral-500">As {preview?.name ?? "a lead"} would get it. Sending hours still apply.</p>
@@ -484,7 +486,7 @@ export function FlowEditor({ workspaceSlug, campaignId, base, initial, sources, 
             <div className="flex flex-col gap-3">
                 {pool.length ? <div className="w-56"><Selector appearance="input" ariaLabel="Fill in as" value={preview?.id ?? ""} onChange={setPreviewId} options={pool.map(item => ({ value: item.id, label: item.name }))} /></div> : null}
                 <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto rounded-2xl border border-card-border p-3">
-                    <Conversation flow={flow} fill={fill} imageSrc={imageSrc} setterName={setterName} selected={-1} />
+                    <Conversation flow={flow} fill={fill} imageSrc={imageSrc} setterName={setterName} stageSet={stageSet} selected={-1} />
                 </div>
                 <p className="text-xs leading-5 text-neutral-500">As {preview?.name ?? "a lead"} would get it, with fields filled in. Sending hours still apply.</p>
             </div>

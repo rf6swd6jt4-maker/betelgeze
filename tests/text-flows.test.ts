@@ -24,7 +24,7 @@ test("segments count GSM-7 at 160/153 and emoji or curly quotes at 70/67", () =>
 test("fields fill in, and a missing or unknown field stays visible", () => {
     assert.equal(fillFlowText("Hi {first_name}, {booking_link}", { first_name: "Marcus", booking_link: "https://x/book/td" }), "Hi Marcus, https://x/book/td")
     assert.equal(fillFlowText("{first_name} {nope} {hold_until}", { first_name: "Dana" }), "Dana {nope} {hold_until}")
-    assert.deepEqual(flowFields({ trigger: "hold", triggerStage: null }), ["first_name", "business", "setter_first_name", "booking_link", "appointment_time", "hold_until", "payment_link"])
+    assert.deepEqual(flowFields({ trigger: "hold", triggerStage: null }), ["first_name", "business", "setter_first_name", "sender_name", "booking_link", "appointment_time", "hold_until", "payment_link"])
     assert.ok(flowFields({ trigger: "booked", triggerStage: null }).includes("meeting_details"))
     assert.ok(!flowFields({ trigger: "new", triggerStage: null }).includes("appointment_time"))
 })

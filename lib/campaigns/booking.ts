@@ -9,6 +9,9 @@ import type { BookingRules } from "@/lib/campaigns/slots"
 
 export type BookingPage = BookingRules & {
     workspace_name: string
+    /** Who the appointment is with: the campaign's client, else the workspace (docs/client-campaigns.md). */
+    sender_name?: string
+    client_owned?: boolean
     source_id: string
     meeting_title: string
     meeting_place: "zoom" | "phone" | "google_meet"

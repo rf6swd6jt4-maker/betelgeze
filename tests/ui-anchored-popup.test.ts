@@ -132,5 +132,5 @@ test("a header selector with allowBelow opens beneath its whole trigger when the
     assert.ok(below.maxHeight >= 300)
     const selector = readFileSync("components/ui/Selector.tsx", "utf8")
     assert.match(selector, /allowBelow=\{allowBelow\} clearTrigger=\{allowBelow\}/)
-    assert.match(readFileSync("components/campaigns/LeadControls.tsx", "utf8"), /campaignStageLabels\[value\] \}\)\)\} allowBelow \/>/)
+    assert.match(readFileSync("components/campaigns/LeadControls.tsx", "utf8"), /campaignStageLabel\(stageSet, value\) \}\)\)\} allowBelow \/>/)
 })

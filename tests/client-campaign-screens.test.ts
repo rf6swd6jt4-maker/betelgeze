@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 // @ts-expect-error Node's built-in TypeScript test runner requires the source extension.
-import { campaignClientName } from "../lib/campaigns/model.ts"
+import { CAMPAIGN_STAGES, campaignClientName, campaignSoldAction, campaignStageLabel, campaignStageLabels, campaignStageSetSummary } from "../lib/campaigns/model.ts"
+// @ts-expect-error Node's built-in TypeScript test runner requires the source extension.
+import { actionText, fillFlowText, flowFields, triggerText } from "../lib/campaigns/flows.ts"
 // @ts-expect-error Node's built-in TypeScript test runner requires the source extension.
 import { clientPageActiveTab, clientPageSection, clientPageTabs } from "../lib/client-page.ts"
 
@@ -68,4 +70,51 @@ test("a registration's business is set behind the Campaigns check, and Comms onl
     // The clients' names are read beside the sources, and only when a lead has a client.
     assert.match(texts, /clientIds\.length \? supabaseAdmin\.from\("relationships"\)\.select\("id, primary_person_name, business_name"\)\.eq\("workspace_id", workspaceId\)\.in\("id", clientIds\) : Promise\.resolve/)
     assert.match(read("lib/teams/server.ts"), /subtitle: \["SMS", lead\.client, lead\.tag, lead\.stageLabel\]\.filter\(Boolean\)\.join\(" · "\)/)
+})
+
+test("stage names change the words only, and an unknown set reads as Sales calls", () => {
+    for (const stage of CAMPAIGN_STAGES) {
+        assert.equal(campaignStageLabel("sales", stage), campaignStageLabels[stage])
+        assert.equal(campaignStageLabel(undefined, stage), campaignStageLabels[stage])
+        assert.equal(campaignStageLabel("nonsense", stage), campaignStageLabels[stage])
+    }
+    assert.deepEqual(CAMPAIGN_STAGES.map((stage: string) => campaignStageLabel("home", stage)), ["New", "Paid, not booked", "Estimate booked", "Estimate done", "No-show", "Won", "Lost"])
+    assert.deepEqual(CAMPAIGN_STAGES.map((stage: string) => campaignStageLabel("clinic", stage)), ["New", "Paid, not booked", "Appointment booked", "Came in", "No-show", "Patient", "Lost"])
+    assert.deepEqual([campaignSoldAction("sales"), campaignSoldAction("home"), campaignSoldAction("clinic"), campaignSoldAction(null)], ["Mark sold", "Mark won", "Mark as patient", "Mark sold"])
+    assert.equal(campaignStageSetSummary("home"), "New, Estimate booked, Estimate done, Won")
+    // A flow names stages the way its campaign's pipeline does; without a set it reads as before.
+    assert.equal(triggerText({ trigger: "stage", triggerStage: "showed" }, "home"), triggerText({ trigger: "stage", triggerStage: "showed" }).replace("Showed", "Estimate done"))
+    assert.equal(actionText({ id: "s1", kind: "act", action: "stage", value: "sold" }, undefined, "clinic"), "Move them to Patient")
+    assert.equal(actionText({ id: "s1", kind: "act", action: "stage", value: "sold" }), "Move them to Sold")
+    // The stored stage keys never change: the database still checks the same seven.
+    assert.match(read("supabase/migrations/20261201010000_campaign_client_ownership.sql"), /v_stage not in\('not_booked','paid_not_booked','booked','showed','no_show','sold','lost'\)/)
+})
+
+test("every place that names a stage asks the campaign's set", () => {
+    for (const path of ["components/campaigns/CampaignSections.tsx", "components/campaigns/CampaignParts.tsx", "components/campaigns/LeadControls.tsx", "components/campaigns/FlowEditor.tsx", "lib/campaigns/lead-texts.ts"]) {
+        assert.doesNotMatch(read(path), /campaignStageLabels\[/, `${path} still names stages one way`)
+    }
+    assert.match(read("app/[workspaceSlug]/campaigns/actions.ts"), /if \(!isCampaignStageSet\(stageSet\)\) return \{ ok: false as const, error: "Unknown stage names\." \}/)
+    // Comms reads the set with the source's row: no further read.
+    assert.match(read("lib/campaigns/lead-texts.ts"), /select\("id, tag, tag_tone, campaign:campaigns!campaign_sources_campaign_id_fkey\(stage_set\)"\)/)
+})
+
+test("texts say who they are from: the campaign's client, else the workspace as before", () => {
+    assert.ok(flowFields({ trigger: "new", triggerStage: null }).includes("sender_name"))
+    assert.equal(fillFlowText("Hi {first_name}, it's {setter_first_name} from {sender_name}.", { first_name: "Carla", setter_first_name: "Maria", sender_name: "Summit Garage Doors" }), "Hi Carla, it's Maria from Summit Garage Doors.")
+    const server = read("lib/campaigns/flows-server.ts")
+    // The workspace's own texts keep their wording; a client's name its team and its business.
+    assert.match(server, /input\.sender\?\.client && input\.sender\.name \? `the \$\{input\.sender\.name\} team` : "the Scaylup team"/)
+    assert.match(server, /sender_name: input\.sender\?\.name \|\| "our team"/)
+    assert.match(server, /step\.body\.replace\("from Scaylup", "from \{sender_name\}"\)/)
+    // The worker reads the sender beside the source, never after it, and a failed read cannot stop a text.
+    assert.match(server, /const \[\{ data: source \}, \{ data: senderRow \}\] = await Promise\.all\(\[/)
+    assert.match(server, /leadFields\(\{ sender: flowSender, lead, source, booking, setterName: setter\?\.name \?\? null \}\)/)
+})
+
+test("a client's booking page carries the client's name and not the agency's logo", () => {
+    const page = read("app/book/[slug]/page.tsx")
+    assert.match(page, /const logoSrc = embed \|\| page\.client_owned \? null : await loadBookingLogo\(page\.source_id\)/)
+    assert.match(page, /workspaceName=\{page\.sender_name \|\| page\.workspace_name\}/)
+    assert.match(read("supabase/migrations/20261201010000_campaign_client_ownership.sql"), /'sender_name',coalesce\(v_client,v_ws\),'client_owned',coalesce\(v_owned,false\)/)
 })

@@ -7,7 +7,7 @@ import { decryptWorkspaceIntegration } from "@/lib/workspace-integrations"
 import { signalHouseObject, signalHouseRequest } from "@/lib/signalhouse/api"
 import { e164ToSignalHouse, smsNumberCanSend, smsNumberName } from "@/lib/signalhouse/model"
 import { sendLeadText } from "@/lib/campaigns/lead-texts"
-import { runCampaignAdmin } from "@/lib/campaigns/server"
+import { CAMPAIGN_CLIENT_SELECT, campaignClientOf, runCampaignAdmin } from "@/lib/campaigns/server"
 import { formatAppointment, isCampaignStage, type CampaignStage } from "@/lib/campaigns/model"
 import {
     FLOW_IMAGE_MAX_BYTES, FLOW_IMAGE_TYPES, STOP_WORDS, fillFlowText, flowWarnings, leadTimeZone, nextSendingTime, parseFlowReplies, parseFlowSteps, waitUntil,
@@ -94,7 +94,7 @@ export async function loadFlowEditor(workspaceId: string, campaignId: string, fl
         loadSetters(workspaceId),
         supabaseAdmin.from("campaign_flow_runs").select("id, lead_id, step_index, started_at").eq("workspace_id", workspaceId).eq("flow_id", flowId).eq("status", "active").order("started_at", { ascending: false }).limit(200),
         supabaseAdmin.from("campaign_leads").select("id, reference, first_name, last_name, company, phone_e164, assigned_to, latest_source_id").eq("workspace_id", workspaceId).eq("latest_campaign_id", campaignId).order("last_submitted_at", { ascending: false }).limit(60),
-        supabaseAdmin.from("campaigns").select("id, name, sms_number_id").eq("workspace_id", workspaceId).eq("id", campaignId).maybeSingle(),
+        supabaseAdmin.from("campaigns").select(`id, name, sms_number_id, ${SENDER_SELECT}`).eq("workspace_id", workspaceId).eq("id", campaignId).maybeSingle(),
     ])
     fail(runsResult.error, "load the leads in this flow"); fail(leadsResult.error, "load the leads"); fail(campaignResult.error, "load the campaign")
     const runs = runsResult.data ?? []
@@ -105,13 +105,14 @@ export async function loadFlowEditor(workspaceId: string, campaignId: string, fl
     const { data: bookings } = leadIds.length ? await supabaseAdmin.from("campaign_bookings").select("id, lead_id, source_id, starts_at, held_until, status").eq("workspace_id", workspaceId).in("lead_id", leadIds).in("status", ["held", "booked", "no_show", "showed"]).order("created_at", { ascending: false }).limit(200) : { data: [] }
     const { data: sourceRows } = await supabaseAdmin.from("campaign_sources").select("id, booking_slug, books, meeting_place, meeting_link, time_zone").eq("workspace_id", workspaceId).eq("campaign_id", campaignId)
     const setterName = new Map(setters.map(setter => [setter.id, setter.name]))
+    const sender = senderOf(campaignResult.data as { workspace?: unknown; client?: unknown } | null)
     // Each lead's fields, for the editor's "Fill in as" preview.
     const previews = leads.map(lead => {
         const source = (sourceRows ?? []).find(item => item.id === lead.latest_source_id)
         const booking = (bookings ?? []).find(item => item.lead_id === lead.id) ?? null
         return {
             id: lead.id as string, name: [lead.first_name, lead.last_name].filter(Boolean).join(" "), company: (lead.company as string | null) ?? null, sourceId: (lead.latest_source_id as string | null) ?? null,
-            fields: leadFields({ lead, source: source ?? null, booking, setterName: lead.assigned_to ? setterName.get(lead.assigned_to as string) ?? null : null }),
+            fields: leadFields({ sender, lead, source: source ?? null, booking, setterName: lead.assigned_to ? setterName.get(lead.assigned_to as string) ?? null : null }),
         }
     })
     let numberName: string | null = null
@@ -120,12 +121,26 @@ export async function loadFlowEditor(workspaceId: string, campaignId: string, fl
         numberName = number ? smsNumberName(number as { phone_e164: string; label: string }) : null
     }
     return {
-        flow, sources, setters, previews, numberName, campaignName: (campaignResult.data?.name as string) ?? "", updatedAt: (row as FlowRow).updated_at,
+        flow, sources, setters, previews, numberName, campaignName: ((campaignResult.data as { name?: string } | null)?.name) ?? "", updatedAt: (row as FlowRow).updated_at,
         inFlow: runs.map(run => ({ runId: run.id as string, leadId: run.lead_id as string, stepIndex: run.step_index as number, startedAt: run.started_at as string })),
     }
 }
 
+/**
+ * Who a campaign's texts are from (docs/client-campaigns.md): its client, else the workspace. Read with the campaign's
+ * own row. `client` says the campaign is a client's, which changes what stands in for a missing setter.
+ */
+export type FlowSender = { name: string | null; client: boolean }
+const SENDER_SELECT = `workspace:workspaces!campaigns_workspace_id_fkey(name), ${CAMPAIGN_CLIENT_SELECT}`
+function senderOf(row: { workspace?: unknown; client?: unknown } | null | undefined): FlowSender {
+    const client = row ? campaignClientOf(row) : null
+    const workspace = (Array.isArray(row?.workspace) ? row?.workspace[0] : row?.workspace) as { name?: string | null } | null | undefined
+    return { name: client?.name ?? (workspace?.name?.trim() || null), client: Boolean(client) }
+}
+
 type LeadFieldInput = {
+    /** Left out, the texts read as the workspace's own, as before client campaigns. */
+    sender?: FlowSender | null
     lead: { reference?: unknown; first_name?: unknown; company?: unknown; phone_e164?: unknown }
     source: { booking_slug?: unknown; books?: unknown; meeting_place?: unknown; meeting_link?: unknown; time_zone?: unknown } | null
     booking: { starts_at?: unknown; held_until?: unknown; status?: unknown } | null
@@ -147,7 +162,9 @@ export function leadFields(input: LeadFieldInput): Partial<Record<FlowField, str
     return {
         first_name: typeof input.lead.first_name === "string" ? input.lead.first_name : null,
         business: typeof input.lead.company === "string" && input.lead.company ? input.lead.company : "your business",
-        setter_first_name: input.setterName ? input.setterName.split(/\s+/)[0] : "the Scaylup team",
+        // A lead with no setter hears from the team: the client's on a client's campaign, as before on the workspace's own.
+        setter_first_name: input.setterName ? input.setterName.split(/\s+/)[0] : input.sender?.client && input.sender.name ? `the ${input.sender.name} team` : "the Scaylup team",
+        sender_name: input.sender?.name || "our team",
         booking_link: link, payment_link: link,
         appointment_time: startsAt ? formatAppointment(startsAt, zone) : null,
         hold_until: heldUntil ? new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(new Date(heldUntil)) : null,
@@ -203,8 +220,15 @@ function flowColumns(flow: Partial<FlowSettings>) {
     return row
 }
 
+/** The starter flows as a client's campaign gets them: the texts name the client through {sender_name}, not the agency. */
+export function startersFor(clientOwned: boolean) {
+    return clientOwned ? STARTERS.map(flow => ({ ...flow, steps: flow.steps.map(step => step.kind === "text" ? { ...step, body: step.body.replace("from Scaylup", "from {sender_name}") } : step) })) : STARTERS
+}
+
 export async function createFlows(workspaceId: string, campaignId: string, actorId: string, kind: "blank" | "starters") {
-    const rows = (kind === "starters" ? STARTERS : [{ name: "New flow", trigger: "new" as const, triggerStage: null, stopOnReply: true, stopOnBook: true, stopOnPay: false, replies: [], steps: [{ id: "s1", kind: "text" as const, body: "", image: null }] }])
+    // Starters are worded for whoever the campaign is for: one small read on this rare write.
+    const clientOwned = kind === "starters" ? Boolean((await supabaseAdmin.from("campaigns").select("client_relationship_id").eq("workspace_id", workspaceId).eq("id", campaignId).maybeSingle()).data?.client_relationship_id) : false
+    const rows = (kind === "starters" ? startersFor(clientOwned) : [{ name: "New flow", trigger: "new" as const, triggerStage: null, stopOnReply: true, stopOnBook: true, stopOnPay: false, replies: [], steps: [{ id: "s1", kind: "text" as const, body: "", image: null }] }])
         .map(flow => ({ workspace_id: workspaceId, campaign_id: campaignId, created_by: actorId, enabled: false, ...flowColumns(flow) }))
     const { data, error } = await supabaseAdmin.from("campaign_text_flows").insert(rows).select("id")
     fail(error, "create the flow")
@@ -322,7 +346,12 @@ async function advanceRun(run: RunRow) {
     if (!lead) return finishRun(run, "stopped", "removed", flow.name)
     if (lead.sms_consent !== "opted_in") return finishRun(run, "stopped", "opted_out", flow.name)
     if (lead.stage === "sold" || lead.stage === "lost") return finishRun(run, "stopped", "closed", flow.name)
-    const { data: source } = lead.latest_source_id ? await supabaseAdmin.from("campaign_sources").select("id, booking_slug, books, meeting_place, meeting_link, time_zone").eq("id", lead.latest_source_id).maybeSingle() : { data: null }
+    // The source and who the texts are from, read together. A failed sender read leaves the texts as the workspace's own.
+    const [{ data: source }, { data: senderRow }] = await Promise.all([
+        lead.latest_source_id ? supabaseAdmin.from("campaign_sources").select("id, booking_slug, books, meeting_place, meeting_link, time_zone").eq("id", lead.latest_source_id).maybeSingle() : Promise.resolve({ data: null }),
+        lead.latest_campaign_id ? supabaseAdmin.from("campaigns").select(`id, ${SENDER_SELECT}`).eq("id", lead.latest_campaign_id).maybeSingle() : Promise.resolve({ data: null }),
+    ])
+    const flowSender = senderOf(senderRow as { workspace?: unknown; client?: unknown } | null)
     const loadBooking = async () => {
         const query = supabaseAdmin.from("campaign_bookings").select("id, status, starts_at, held_until, paid_at, confirmed_at")
         const { data } = run.booking_id ? await query.eq("id", run.booking_id).maybeSingle()
@@ -346,7 +375,7 @@ async function advanceRun(run: RunRow) {
             const opening = nextSendingTime(now, flow, timeZone)
             if (opening.getTime() > now.getTime()) return pauseRun(run, index, step.id, opening, { texts_sent: texts })
             if (!sender) return finishRun(run, "stopped", "failed", flow.name)
-            const body = fillFlowText(step.body, leadFields({ lead, source, booking, setterName: setter?.name ?? null }))
+            const body = fillFlowText(step.body, leadFields({ sender: flowSender, lead, source, booking, setterName: setter?.name ?? null }))
             const image = step.image ? await readFlowImage(step.image.path).then(file => ({ bytes: file.bytes, fileName: step.image!.fileName, mimeType: step.image!.mimeType })) : null
             const sent = await sendLeadText({ workspaceId: run.workspace_id, userId: sender, leadId: lead.id as string, body, clientRequestId: stepRequestId(run.id, step.id), image })
             if (!sent.ok) {

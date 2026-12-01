@@ -28,7 +28,8 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
     const theme = bookingTheme(embed)
     const page = await loadBookingPage(slug, submission, reference)
     if (!page) notFound()
-    const logoSrc = embed ? null : await loadBookingLogo(page.source_id).catch(() => null)
+    // A client's campaign is the client's page: their name, and not the agency's logo (which would be one more read).
+    const logoSrc = embed || page.client_owned ? null : await loadBookingLogo(page.source_id).catch(() => null)
     const zone = timeZoneLabels[page.time_zone as keyof typeof timeZoneLabels] ?? page.time_zone
     const needsPayment = page.pay_amount_cents !== null && !page.lead?.paid_credit
     const open = page.open
@@ -42,7 +43,7 @@ export default async function BookingPage({ params, searchParams }: { params: Pr
     const body = <main className={`${theme.main} ${embed ? manrope.className : ""}`}>
         <div className="mx-auto w-full max-w-xl">
             {embed ? null : <>
-                <ClientBrandLogo logoSrc={logoSrc} workspaceName={page.workspace_name} className="h-8 max-w-full" fallbackClassName="block max-w-full truncate text-sm font-semibold text-neutral-700" />
+                <ClientBrandLogo logoSrc={logoSrc} workspaceName={page.sender_name || page.workspace_name} className="h-8 max-w-full" fallbackClassName="block max-w-full truncate text-sm font-semibold text-neutral-700" />
                 <h1 className="mt-6 text-2xl font-semibold tracking-tight text-balance">{page.meeting_title}</h1>
                 <p className="mt-1 text-sm text-neutral-600">{page.meeting_minutes} minutes · {meetingPlaceLabels[page.meeting_place].split(",")[0]} · {zone} time</p>
             </>}
